@@ -1,0 +1,24 @@
+{
+  "language": "ru",
+  "version": 3,
+  "notes": "Starter lexicon of Russian мат and strong insults. Tokens are lowercased and ё is normalised to е before matching. Ordered most-specific first.",
+  "entries": [
+    {"key": "долбоёб", "pattern": "^долбо[её]б[а-яё]*$", "severity": 4, "category": "insult", "suggested_clean": "балбес", "ambiguity": 0.03},
+    {"key": "пиздец", "pattern": "^пиздец[а-яё]*$", "severity": 3, "category": "profanity", "suggested_clean": "кошмар", "ambiguity": 0.03},
+    {"key": "распиздяй", "pattern": "^распиздя[а-яё]*$", "severity": 2, "category": "insult", "suggested_clean": "разгильдяй", "ambiguity": 0.04},
+    {"key": "пизда", "pattern": "^пизд[а-яё]*$", "severity": 4, "category": "profanity", "suggested_clean": "хрен", "ambiguity": 0.03},
+    {"key": "хуйня", "pattern": "^хуйн[а-яё]*$", "severity": 3, "category": "profanity", "suggested_clean": "ерунда", "ambiguity": 0.03},
+    {"key": "хуила", "pattern": "^хуил[а-яё]*$", "severity": 3, "category": "insult", "suggested_clean": "хрен", "ambiguity": 0.03},
+    {"key": "нахуй", "pattern": "^(?:на|по|до|за|о|у|въ|вз|под|раз|с|от|пере|про|при|вы|из|об)ху[йяеёюи][а-яё]*$", "severity": 3, "category": "profanity", "suggested_clean": "хрен", "ambiguity": 0.04, "note": "Prefixed forms: нахуй, похуй, охуеть, захуярить, нахуячить, хуйня is matched separately."},
+    {"key": "хуй", "pattern": "^ху[йяеёюи][а-яё]*$", "severity": 4, "category": "profanity", "suggested_clean": "хрен", "ambiguity": 0.03, "note": "The vowel after ху is what separates мат from words like хутор, хуже, пахучий, хулиган (none match)."},
+    {"key": "ебать", "pattern": "^(?:(?:за|на|по|до|от|у|раз|под|про|пере|вы|при|об|из|вз|въ|съ)ъ?)?еб[ауилныет][а-яё]*$", "severity": 4, "category": "profanity", "suggested_clean": "блин", "ambiguity": 0.04, "note": "Covers ебать/ебу/ебёт/ебал/ебаный/ебля/ебись plus prefixed forms (заебал, наебать, уебать, разъебать, отъебись...). Prefixes were chosen so words like себе, дебил, потребитель, вебинар, убежать never match."},
+    {"key": "блядь", "pattern": "^бля(?:д[а-яё]*|т[а-яё]*)?$", "severity": 3, "category": "profanity", "suggested_clean": "блин", "ambiguity": 0.03, "note": "блядь/блять/бляди/блядский and the interjection бля. бляха (buckle) and блямба do not match."},
+    {"key": "сука", "pattern": "^сук(?:а|и|е|у|ой|ою|ам|ами|ах)$", "severity": 3, "category": "insult", "suggested_clean": "дура", "ambiguity": 0.08, "context": "suki_ambiguous", "note": "суки is also the genitive of сук (bough)."},
+    {"key": "сучка", "pattern": "^суч(?:к[а-яё]*|ар[а-яё]*|онок|онк[а-яё]*|ь[а-яё]*|ий|ая|ое|ие)$", "severity": 3, "category": "insult", "suggested_clean": "дура", "ambiguity": 0.08, "note": "сучок (twig) does not match."},
+    {"key": "мудак", "pattern": "^муд(?:ак[а-яё]*|ил[а-яё]*|озвон[а-яё]*|ацк[а-яё]*|ло|ень|ищ[а-яё]*)$", "severity": 3, "category": "insult", "suggested_clean": "дурак", "ambiguity": 0.05},
+    {"key": "гандон", "pattern": "^(?:ган|гон)дон[а-яё]*$", "severity": 3, "category": "insult", "suggested_clean": "дурак", "ambiguity": 0.04},
+    {"key": "залупа", "pattern": "^залуп[а-яё]*$", "severity": 3, "category": "profanity", "suggested_clean": "ерунда", "ambiguity": 0.04},
+    {"key": "мразь", "pattern": "^мраз[а-яё]*$", "severity": 2, "category": "insult", "suggested_clean": "подлец", "ambiguity": 0.06},
+    {"key": "чмо", "pattern": "^чмо(?:шник[а-яё]*)?$", "severity": 2, "category": "insult", "suggested_clean": "растяпа", "ambiguity": 0.06}
+  ]
+}
