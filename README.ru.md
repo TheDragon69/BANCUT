@@ -12,9 +12,8 @@ BANCUT помогает убрать ненормативную лексику �
 |---|---|---|
 | Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Windows-x64.zip) |
 | Linux | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/bancut_0.1.1_all.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Linux.zip) |
-| macOS | [PKG](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-macOS.pkg) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-macOS.zip) |
 
-**При первом запуске нужен интернет.** Программа установит Python и необходимые библиотеки. При первом распознавании речи загрузится модель. Установщики для Windows и macOS не имеют цифровой подписи. Пакет для Mac также не прошёл нотариальную проверку Apple. Система может показать предупреждение или заблокировать установку. Работа на компьютерах Mac с процессорами Intel не проверена.
+**При первом запуске нужен интернет.** Программа установит Python и необходимые библиотеки. При первом распознавании речи загрузится модель. Установщик Windows не имеет цифровой подписи. Система может показать предупреждение или заблокировать установку.
 
 ### Windows
 
@@ -30,10 +29,6 @@ bancut
 ```
 
 Для запуска из tar.gz или ZIP понадобятся Bash, curl, unzip, корневые сертификаты, libgomp, библиотеки X11 и FFmpeg версии 6 или новее с ffprobe. Распакуйте архив и откройте терминал в папке `BANCUT`. Выполните `sh install.sh`, затем `~/.local/bin/bancut`. Для запуска прямо из распакованной папки выполните `bash BANCUT.command`.
-
-### macOS
-
-Установите FFmpeg версии 6 или новее с ffprobe. Если вы пользуетесь Homebrew, выполните `brew install ffmpeg`. Запустите установщик PKG, затем откройте `/Applications/BANCUT/BANCUT.command`. Если вы скачали ZIP, распакуйте его и откройте `BANCUT.command` в распакованной папке.
 
 ### Запуск и остановка студии
 
@@ -64,7 +59,7 @@ bancut
 ## Файлы и конфиденциальность
 
 - Студия сохраняет готовое видео в выбранной папке. При удалении проекта этот файл останется на диске. Перед удалением проекта сохраните нужные субтитры, аудиофайлы и отчёты о качестве.
-- По умолчанию данные проектов хранятся в `data/` при запуске в Windows или из исходного кода, в `~/.local/share/bancut/data` при установке пакета Linux (если не задана переменная `XDG_DATA_HOME`) и в `~/Library/Application Support/BANCUT/data` для пакетов macOS. Чтобы изменить папку, задайте `BANCUT_DATA_DIR` до запуска.
+- По умолчанию данные проектов хранятся в `data/` при запуске в Windows или из исходного кода и в `~/.local/share/bancut/data` при установке пакета Linux (если не задана переменная `XDG_DATA_HOME`). Чтобы изменить папку, задайте `BANCUT_DATA_DIR` до запуска.
 - Речь распознаётся на компьютере. Голоса Edge отправляют текст замены в онлайн-сервис. Программа может выбрать Edge автоматически. Установленные голоса Windows SAPI работают локально. Тестовый голос воспроизводит звуковые сигналы. Если для голоса требуется согласие, понадобится действующая запись о нём.
 - Обрабатывайте только те материалы, которые вам разрешено изменять. Запускайте студию на localhost. В ней нет авторизации пользователей.
 

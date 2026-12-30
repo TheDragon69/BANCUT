@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-24.04, macos-latest]
+        os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -70,13 +70,6 @@ jobs:
           bancut --setup-only
           ./BANCUT/install.sh
           ~/.local/bin/bancut --setup-only
-      - if: runner.os == 'macOS'
-        run: |
-          zip -qr out/BANCUT-0.1.1-macOS.zip BANCUT
-          pkgbuild --root BANCUT --identifier com.github.thedragon69.bancut --version 0.1.1 --install-location /Applications/BANCUT out/BANCUT-0.1.1-macOS.pkg
-          sudo installer -pkg out/*.pkg -target /
-          command -v ffmpeg || brew install ffmpeg
-          /Applications/BANCUT/BANCUT.command --setup-only
       - uses: actions/upload-artifact@v4
         with:
           name: BANCUT-${{ runner.os }}

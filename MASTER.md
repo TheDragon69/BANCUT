@@ -17,7 +17,7 @@ BANCUT is a local desktop workflow served in a browser. It identifies Russian an
 | Cleanup | Per-word gradual mute, bleep or synthesized substitution | Recognition and timestamps can be wrong. Muted edges can remain recognizable. |
 | Delivery | Local Save As, render history, audio files, SRT/VTT, JSON and Markdown QC | The video stream is copied. The selected container must support its codec. |
 | Runtime | FastAPI, SQLite, local files, a thread pool and a React/TypeScript interface | Single machine, no accounts or distributed job recovery. Keep the service on loopback. |
-| Distribution | Windows x64 EXE and ZIP, Linux DEB, tar.gz and ZIP, macOS PKG and ZIP | Online setup. Windows and Mac installers are unsigned. The Mac package is not notarized. |
+| Distribution | Windows x64 EXE and ZIP, Linux DEB, tar.gz and ZIP | Online setup. The Windows installer is unsigned. No macOS package for v0.1.1. |
 
 ### Release baseline
 
@@ -25,7 +25,7 @@ The [v0.1.1 packaging branch](https://github.com/TheDragon69/BANCUT/tree/release
 
 - Windows installs per user or runs from a writable extracted directory. The launcher can fetch uv, Python 3.12 and FFmpeg. State defaults to `data/` alongside the launcher.
 - Linux installs the DEB under `/opt/BANCUT` with a `bancut` command. The archive installer uses `~/.local/opt/bancut` and `~/.local/bin/bancut`. Data defaults to `$XDG_DATA_HOME/bancut/data` or `~/.local/share/bancut/data`.
-- The Mac PKG installs `/Applications/BANCUT/BANCUT.command`. Data defaults to `~/Library/Application Support/BANCUT/data`. Linux and Mac launchers require FFmpeg and ffprobe and use a per-user Python environment. Intel Mac compatibility remains unverified.
+- Linux launchers require FFmpeg and ffprobe and use a per-user Python environment.
 
 For a new release, check the app and UI versions, rebuild the tracked UI if needed, and bring the packaging changes forward to the new source revision. Update the versioned branch trigger, installer metadata, paths and filenames. Verify the archive contents, installation and startup on each target, compare asset checksums, and update the release links in both guides after publication. The v0.1.1 workflow builds artifacts on its release branch. It does not publish releases automatically.
 
@@ -185,7 +185,7 @@ Windows, application `e04d2b5`, placeholder tones, final quality, model download
 
 Clean first-candidate fit was 50% in all three runs. Cumulative TTS hits/misses went from 0/5 to 10/5. These measurements exercise the local pipeline with supplied text. Three samples cannot establish real-world latency, ASR accuracy or voice quality.
 
-[Release checks](https://github.com/TheDragon69/BANCUT/actions/runs/52732094572) installed the EXE, DEB, Linux user installer and PKG on hosted runners and checked Python imports. All seven published assets matched their SHA-256 digests. Native dialog use and full real-media export were not verified on every OS.
+[v0.1.0 release checks](https://github.com/TheDragon69/BANCUT/actions/runs/52732094572) installed the EXE, DEB, Linux user installer and PKG on hosted runners and checked Python imports. All seven published assets matched their SHA-256 digests. Native dialog use and full real-media export were not verified on every OS.
 
 ## Roadmap
 
@@ -196,7 +196,7 @@ The original phases overlap. Core editing and local product features shipped bef
 | 0. Evaluation and rights | Synthetic fixtures and consent records exist. | Assemble 100 authorized RU/EN clips spanning formats, accents, noise, music and overlap. Label words and timings. Document permissions, retention, cost and evaluation criteria. |
 | 1. Core workflow | The local API and studio cover editing. Version 0.1.1 adds long imports and windowed ASR. | Run the corpus and a complete six-hour stream through analysis, correction, export and QC. Measure disk use and missed or repeated words near window boundaries. |
 | 2. Quality and speed | Caching, parallel synthesis, rate selection, draft API rendering and QC are in place. | Compare providers and phrase choices on the same slots. Prioritize overflow and audible artifacts, then profile cold and warm runs. |
-| 3. Product delivery | Local studio and seven packages released. | Exercise first launch, Save As, cancel, overwrite protection, upgrades and removal on clean desktops. Assess installer signing and Mac notarization. |
+| 3. Product delivery | Five Windows and Linux packages for v0.1.1. | Exercise first launch, Save As, cancel, overwrite protection, upgrades and removal on clean desktops. Assess Windows installer signing. |
 | 4. Ongoing tuning | Benchmark scripts provide a repeatable baseline. | Track regressions against a fixed corpus and native-speaker ratings. Record hardware, models, provider, cost and sample counts with results. |
 
 ### Evaluation goals
@@ -224,7 +224,7 @@ For each program update, revise the affected sections above and both GitHub guid
 
 | Date | Revision | Change and verification |
 |---|---|---|
-| 2026-12-30 | [v0.1.1](https://github.com/TheDragon69/BANCUT/releases/tag/v0.1.1) | Removed the default video cap, streamed studio uploads, bounded waveform and ASR reads and extended loudness QC. Restart and refresh, no data migration. Explicit caps remain. Tests, build, large import and timing checks passed. Full six-hour export still needs validation. |
+| 2026-12-30 | [v0.1.1](https://github.com/TheDragon69/BANCUT/releases/tag/v0.1.1) | Removed the default video cap, streamed studio uploads, bounded waveform and ASR reads and extended loudness QC. Restart and refresh, no data migration. Explicit caps remain. Tests, build, large import and timing checks passed. Windows and Linux only. Hosted setup passed for both platforms. Local smoke passed with QC warnings for placeholder speech, fit and loudness. Full six-hour export still needs validation. |
 | 2026-12-30 | Documentation | Consolidated design, status, roadmap and engineering reference. Added the Russian guide. No application or data migration. See [verification](#verification). |
 | 2026-12-30 | [v0.1.0](https://github.com/TheDragon69/BANCUT/releases/tag/v0.1.0) | Published seven assets for Windows, Linux and macOS after hosted setup checks. |
 | 2026-12-30 | `e04d2b5` | Choose the destination before rendering. Fade detected words individually. Existing projects can change the audio cleanup default in Settings. |
