@@ -91,7 +91,7 @@ def analyze_project(project_id: str, progress_cb=None) -> dict:
     # 2. waveform (for the review UI)
     waveform_path = pdir / "waveform.json"
     if not waveform_path.exists():
-        waveform_path.write_text(json.dumps(ffmpeg.compute_waveform(analysis_wav)), encoding="utf-8")
+        waveform_path.write_text(json.dumps(ffmpeg.analysis_waveform(analysis_wav)), encoding="utf-8")
 
     # 3. transcript: uploaded/ASR
     progress(0.30, "Resolving transcript" if project.transcript_filename else "Transcribing audio")

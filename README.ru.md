@@ -1,18 +1,18 @@
 # BANCUT
 
-[English](README.md) · **Русский** · [Скачать](https://github.com/TheDragon69/BANCUT/releases/tag/v0.1.0) · [Документация проекта](MASTER.md)
+[English](README.md) · **Русский** · [Скачать](https://github.com/TheDragon69/BANCUT/releases/tag/v0.1.1) · [Документация проекта](MASTER.md)
 
 BANCUT помогает убрать ненормативную лексику из видео на русском и английском языках. Студия работает на вашем компьютере и открывается в браузере. Она распознаёт речь и отмечает найденные слова на шкале времени. По умолчанию звук на этих участках плавно затихает, а сами слова исчезают из субтитров.
 
 На выходе вы получаете один видеофайл и отдельные субтитры в форматах SRT и WebVTT. FFmpeg копирует видеопоток без перекодирования. BANCUT не добавляет водяных знаков или другой графики. Все надписи и изображения, которые уже есть в кадре, сохраняются.
 
-## Скачать v0.1.0
+## Скачать v0.1.1
 
 | Система | Установщик | Архив |
 |---|---|---|
-| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.0/BANCUT-0.1.0-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.0/BANCUT-0.1.0-Windows-x64.zip) |
-| Linux | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.0/bancut_0.1.0_all.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.0/BANCUT-0.1.0-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.0/BANCUT-0.1.0-Linux.zip) |
-| macOS | [PKG](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.0/BANCUT-0.1.0-macOS.pkg) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.0/BANCUT-0.1.0-macOS.zip) |
+| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Windows-x64.zip) |
+| Linux | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/bancut_0.1.1_all.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Linux.zip) |
+| macOS | [PKG](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-macOS.pkg) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-macOS.zip) |
 
 **При первом запуске нужен интернет.** Программа установит Python и необходимые библиотеки. При первом распознавании речи загрузится модель. Установщики для Windows и macOS не имеют цифровой подписи. Пакет для Mac также не прошёл нотариальную проверку Apple. Система может показать предупреждение или заблокировать установку. Работа на компьютерах Mac с процессорами Intel не проверена.
 
@@ -25,7 +25,7 @@ BANCUT помогает убрать ненормативную лексику �
 В Ubuntu 24.04 или совместимой системе откройте терминал в папке со скачанным DEB и выполните команды.
 
 ```sh
-sudo apt install ./bancut_0.1.0_all.deb
+sudo apt install ./bancut_0.1.1_all.deb
 bancut
 ```
 
@@ -54,6 +54,12 @@ bancut
 | Заменить | Синтезированный голос произносит замену. | Текст замены |
 
 Результат зависит от точности распознавания речи, временных меток и словаря. Прослушайте готовое видео, особенно если на фоне звучит музыка или несколько человек говорят одновременно. Если по началу и концу всё ещё можно узнать слово, попробуйте **«Запикать»**.
+
+### Длинные записи
+
+Перезапустите BANCUT после обновления до v0.1.1 и обновите страницу студии. Выберите скачанный MP4 как обычно. Студия сохраняет одну копию в проекте и распознаёт речь отрезками по десять минут. В версии 0.1.1 снято стандартное ограничение в 4 ГиБ. Если вы задавали `BANCUT_MAX_UPLOAD_MB`, установите значение `0` перед запуском, чтобы отключить лимит.
+
+Для шестичасовой записи с плавным приглушением потребуется место под копию видео в проекте и ещё около 9 ГБ для анализа и звуковых дорожек. Оставьте место для итогового видео на диске назначения. Используйте диски с поддержкой файлов больше 4 ГиБ. Перед публикацией проверьте отмеченные слова.
 
 ## Файлы и конфиденциальность
 

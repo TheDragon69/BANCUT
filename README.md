@@ -1,18 +1,18 @@
 # BANCUT
 
-**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.1.0) · [Project handbook](MASTER.md)
+**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.1.1) · [Project handbook](MASTER.md)
 
 BANCUT is a local video editor that detects profanity in Russian and English speech. It opens in your browser, transcribes a video and marks words on a timeline. By default, it fades those words to silence and removes them from the exported subtitles.
 
 You get one video and separate SRT and WebVTT subtitles. FFmpeg copies the picture without re-encoding it. BANCUT adds no watermark or overlays. Graphics already in the video stay visible.
 
-## Download v0.1.0
+## Download v0.1.1
 
 | System | Installer | Archive |
 |---|---|---|
-| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.0/BANCUT-0.1.0-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.0/BANCUT-0.1.0-Windows-x64.zip) |
-| Linux | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.0/bancut_0.1.0_all.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.0/BANCUT-0.1.0-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.0/BANCUT-0.1.0-Linux.zip) |
-| macOS | [PKG](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.0/BANCUT-0.1.0-macOS.pkg) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.0/BANCUT-0.1.0-macOS.zip) |
+| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Windows-x64.zip) |
+| Linux | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/bancut_0.1.1_all.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Linux.zip) |
+| macOS | [PKG](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-macOS.pkg) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-macOS.zip) |
 
 **First launch requires internet access.** The launcher sets up Python and its dependencies. The first transcription downloads the speech model. Windows and macOS installers are unsigned, and the Mac package is not notarized. Your operating system may warn you or block installation. Intel Mac compatibility is unverified.
 
@@ -25,7 +25,7 @@ Run the EXE and open **BANCUT** from Start. For the ZIP, extract the full folder
 On Ubuntu 24.04 or a compatible system, open a terminal in the folder containing the DEB and run the following commands.
 
 ```sh
-sudo apt install ./bancut_0.1.0_all.deb
+sudo apt install ./bancut_0.1.1_all.deb
 bancut
 ```
 
@@ -54,6 +54,12 @@ Keep the terminal open. If the browser does not open automatically, visit the ad
 | Substitute | A synthesized voice speaks a replacement. | Replacement text |
 
 Detection depends on transcription accuracy, timing and vocabulary. Listen to the result, especially with background music or overlapping voices. If the edges of a muted word are recognizable, try **Bleep**.
+
+### Long recordings
+
+Restart BANCUT after upgrading to v0.1.1 and refresh the studio. Select the downloaded MP4 as usual. The studio saves one project copy and transcribes in ten-minute sections. Version 0.1.1 removes the default 4 GiB upload cap. If you set `BANCUT_MAX_UPLOAD_MB`, set it to `0` before launch to disable that limit.
+
+For six hours with gradual mute, allow space for the project copy plus about 9 GB for analysis and audio files, and room for the exported video at the destination. Use drives that support files over 4 GiB. Check the marked words before sharing.
 
 ## Files and privacy
 

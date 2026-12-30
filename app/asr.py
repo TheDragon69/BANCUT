@@ -5,6 +5,9 @@ from __future__ import annotations
 import importlib.util
 import re
 import threading
+import wave
+
+import numpy as np
 
 from .config import CACHE_DIR, setting
 from .models import Cue, Word
@@ -38,31 +41,55 @@ def _get_model():
         return _model
 
 
+_CHUNK_SECONDS = 600
+_CONTEXT_SECONDS = 2
+
+
+def _audio_windows(wav_path: str):
+    """Read the analysis WAV with context on both sides of each owned interval."""
+    with wave.open(wav_path, "rb") as wav:
+        rate = wav.getframerate()
+        if (rate, wav.getnchannels(), wav.getsampwidth()) != (16000, 1, 2):
+            raise ValueError("Expected 16 kHz mono PCM16 analysis audio.")
+        total = wav.getnframes()
+        step = rate * _CHUNK_SECONDS
+        context = rate * _CONTEXT_SECONDS
+        for start in range(0, total, step):
+            left = max(0, start - context)
+            right = min(total, start + step + context)
+            wav.setpos(left)
+            pcm = wav.readframes(right - left)
+            samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
+            yield samples, left / rate, start / rate, (start + step) / rate
+
+
 def transcribe(wav_path: str, language_hint: str = "auto") -> dict:
     """Transcribe a 16 kHz mono WAV with word timestamps. Raises RuntimeError when unavailable."""
     model_name = asr_model_name()
     language = None if language_hint in ("auto", "", None) else language_hint
     try:  # pragma: no cover - requires large model download
         model = _get_model()
-        segments, info = model.transcribe(
-            wav_path,
-            word_timestamps=True,
-            vad_filter=True,
-            language=language,
-            beam_size=5,
-        )
         words: list[Word] = []
-        for seg in segments:
-            for w in (seg.words or []):
-                word = (w.word or "").strip()
-                if word:
-                    words.append(Word(word=word, start=round(float(w.start), 3), end=round(float(w.end), 3), speaker=getattr(seg, "speaker", None)))
+        detected_language = language
+        for samples, offset, start, end in _audio_windows(wav_path):
+            segments, info = model.transcribe(
+                samples, word_timestamps=True, vad_filter=True, language=language, beam_size=5,
+            )
+            for seg in segments:
+                for w in (seg.words or []):
+                    word = (w.word or "").strip()
+                    first, last = offset + w.start, offset + w.end
+                    # Each word belongs to the window containing its midpoint.
+                    if word and start <= (first + last) / 2 < end:
+                        detected_language = detected_language or getattr(info, "language", None)
+                        words.append(Word(word=word, start=round(first, 3), end=round(last, 3),
+                                          speaker=getattr(seg, "speaker", None)))
         cues, words = cues_from_words(words)
         return {
             "source": "asr",
             "engine": "faster-whisper",
             "model": model_name,
-            "language": getattr(info, "language", language),
+            "language": detected_language,
             "cues": [c.model_dump() for c in cues],
             "words": [w.model_dump() for w in words],
         }

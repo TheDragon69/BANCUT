@@ -88,7 +88,10 @@ export const api = {
 
   listProjects: () => request<ProjectSummary[]>('/api/projects'),
   getProject: (id: string) => request<Project>(`/api/projects/${id}`),
-  createProject: (form: FormData) => request<{ project: Project; job: Job }>('/api/projects', { method: 'POST', body: form }),
+  createProject: (video: File, title: string, languageHint: string) => {
+    const query = new URLSearchParams({ filename: video.name, title, language_hint: languageHint });
+    return request<{ project: Project; job: Job }>(`/api/projects/video?${query}`, { method: 'POST', body: video });
+  },
   patchProject: (id: string, patch: Record<string, unknown>) => request<Project>(`/api/projects/${id}`, json('PATCH', patch)),
   deleteProject: (id: string) => request<void>(`/api/projects/${id}`, { method: 'DELETE' }),
   analyzeProject: (id: string) => request<{ job: Job }>(`/api/projects/${id}/analyze`, { method: 'POST' }),
