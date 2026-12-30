@@ -7,6 +7,7 @@ import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 
 from . import analysis, config, db, render
+from .destination import Destination
 from .models import Job, RenderRecord
 
 
@@ -87,13 +88,14 @@ class JobManager:
 
     # ------------------------------------------------------------ render
     def submit_render(
-        self, project_id: str, variant: str, quality: str, container: str
+        self, project_id: str, variant: str, quality: str, container: str, target: Destination | None = None,
     ) -> tuple[Job, RenderRecord]:
         record = RenderRecord(
             id=_new_id("r_"),
             variant=variant,  # type: ignore[arg-type]
             quality=quality,  # type: ignore[arg-type]
             container=container,  # type: ignore[arg-type]
+            export_filename=target.path.name if target else None,
             status="queued",
             message="Queued",
             created_at=db.now_iso(),
@@ -105,18 +107,21 @@ class JobManager:
         project.status = "rendering"
         db.save_project(project)
         job = self._create_job("render", project_id)
-        fut = self._executor.submit(self._run_render, job.id, project_id, record.id, variant, quality, container)
+        fut = self._executor.submit(self._run_render, job.id, project_id, record.id, variant, quality, container, target)
         self._track(job.id, fut)
         return job, record
 
-    def _run_render(self, job_id: str, project_id: str, render_id: str, variant: str, quality: str, container: str) -> None:
+    def _run_render(
+        self, job_id: str, project_id: str, render_id: str, variant: str, quality: str, container: str,
+        target: Destination | None,
+    ) -> None:
         self._set(job_id, status="running", progress=0.03, message="Starting render")
 
         def cb(p: float, msg: str) -> None:
             self._set(job_id, progress=round(p, 3), message=msg)
 
         try:
-            record = render.render_project(project_id, render_id, variant, quality, container, cb)
+            record = render.render_project(project_id, render_id, variant, quality, container, cb, target=target)
             self._set(
                 job_id,
                 status="done",

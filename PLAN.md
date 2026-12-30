@@ -4,15 +4,15 @@ The local studio uses React and Vite in `web/src`. The header switches between E
 
 ## Automatic RU/EN speech cleanup
 
-The studio produces one final video with detected Russian and English profanity removed from the soundtrack and captions. It copies the original video stream without drawing a watermark, timeline markers or other overlays. A mark already present in the source picture stays in the copied stream.
+The studio produces one final video with Russian and English profanity softened in the audio and omitted from captions. It copies the original video stream without drawing a watermark, timeline markers or other overlays. A mark already present in the source picture stays in the copied stream.
 
 ## 1. Product scope
 
 - **Import and analyze.** Selecting a video starts transcription and detection. The transcript remains available for corrections.
 - **Navigate.** Click a time marker to hear the source at a detection. The timeline shows locations only. There is no list of words, explanations or per-span decisions below it.
-- **Clean automatically.** New studio projects mute detected speech and omit those words from captions. Project settings also support a bleep or clean replacement. A saved keep instruction or flagged replacement falls back to mute.
+- **Clean automatically.** New studio projects fade each flagged word to a silent centre, keeping a faint onset and ending. Captions omit the word entirely. Project settings also support a bleep or clean replacement. A saved keep instruction or flagged replacement falls back to mute.
 - **Check and render.** One Preflight panel covers the clean export. Render uses final quality and offers automatic, MP4, MOV or WebM packaging. No separate sign-off is required.
-- **Save.** Choose **Save video as…** on a completed render to select a filename and folder. Captions, audio files and QC reports are available separately.
+- **Choose the destination first.** Select **Render to…** and choose a filename and folder. Save starts the render in that folder. Cancel leaves the queue untouched. Captions, audio files and QC reports remain in the project.
 
 The existing API retains explicit editing and original-stream requests for compatibility with scripts. The studio always requests clean output. Voice matching for real people requires a consent record.
 

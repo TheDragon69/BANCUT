@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import shutil
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
@@ -12,6 +12,7 @@ from typing import Callable
 
 from . import captions as captions_mod
 from . import config, db, ffmpeg
+from .destination import Destination
 from .models import (
     CleanAction,
     Container,
@@ -33,6 +34,9 @@ BLEEP_FREQ = 1000
 BLEEP_GAIN = 0.22
 FADE_TTS = 0.012
 FADE_BLEEP = 0.008
+MUTE_EDGE_GAIN = 0.40
+MUTE_FADE_SECONDS = 0.100
+MUTE_OUTER_SECONDS = 0.025
 CLICK_THRESHOLD = 0.30
 MAX_TTS_WORKERS = 4
 BACK_ASR_TARGET = 0.95
@@ -86,6 +90,43 @@ def _envelope_expr(regions: list[tuple[float, float, float]], ramp: float = 0.01
             )
         expr = f"if(between(t,{start:.4f},{end:.4f}),{inner},{expr})"
     return expr
+
+
+def _clean_envelope(project: Project, edits: list[dict]) -> str:
+    """Fade each muted word independently, even within a grouped edit."""
+    detections = {d.id: d for d in project.detections}
+    curves: list[str] = []
+    for edit in edits:
+        mute = edit["kind"] == "mute"
+        intervals = []
+        if mute:
+            for key in edit["slot"].detection_ids:
+                word = detections.get(key)
+                if word and word.end > word.start:
+                    intervals.append((word.start, word.end))
+        if not intervals:
+            intervals.append((edit["start"], edit["end"]))
+        for start, end in intervals:
+            # Signed distance from the closest edge, negative inside the word.
+            distance = f"(abs(t-{(start + end) / 2:.6f})-{(end - start) / 2:.6f})"
+            if mute:
+                fade = min(MUTE_FADE_SECONDS, (end - start) / 4)
+                inner = MUTE_EDGE_GAIN / fade
+                outer = (1 - MUTE_EDGE_GAIN) / MUTE_OUTER_SECONDS
+                slope = f"if(between(t,{start:.6f},{end:.6f}),{inner:.6f},{outer:.6f})"
+                curves.append(f"clip({MUTE_EDGE_GAIN}+{distance}*{slope},0,1)")
+            else:
+                # A bleep or replacement must still fully mask the source voice.
+                curves.append(f"clip(({distance}-0.001)/0.015,0,1)")
+
+    # Use the quieter gain where fades meet. Balance the expression tree so
+    # adjacent detections do not exhaust FFmpeg's expression nesting limit.
+    while len(curves) > 1:
+        curves = [
+            f"min({curves[i]},{curves[i + 1]})" if i + 1 < len(curves) else curves[i]
+            for i in range(0, len(curves), 2)
+        ]
+    return curves[0] if curves else "1"
 
 
 def _build_edits(project: Project, variant: str) -> list[dict]:
@@ -144,6 +185,7 @@ def _render_edited(
     render_dir: Path,
     progress: ProgressCb,
     record: RenderRecord,
+    output_file: Path | None = None,
 ) -> dict:
     """Render edited/clean variants. Returns details used by QC."""
     src = project_dir(project.id) / project.source_path
@@ -211,20 +253,14 @@ def _render_edited(
     orig_chain = (
         "[0:a:0]aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
     )
-    if regions and variant == "clean":
-        # volume evaluates once per audio frame. Use 1 ms frames and place
-        # the fades *outside* the detected intervals, including at the edges.
-        # Merge nearby windows so one fade cannot unmute the next detection.
-        windows: list[tuple[float, float, float]] = []
-        for start, end, _ in regions:
-            left, right = start - 0.016, end + 0.016
-            if windows and left <= windows[-1][1]:
-                left = windows.pop()[0]
-            windows.append((left, right, 0.0))
-        regions = windows
-        orig_chain += ",asetnsamples=n=48:p=0"
     if regions:
-        orig_chain += f",volume=volume='{_envelope_expr(regions)}':eval=frame"
+        if variant == "clean":
+            # Evaluate gain every millisecond, independently of codec frame size.
+            orig_chain += ",asetnsamples=n=48:p=0"
+            envelope = _clean_envelope(project, edits)
+        else:
+            envelope = _envelope_expr(regions)
+        orig_chain += f",volume=volume='{envelope}':eval=frame"
     orig_chain += "[orig];"
     filter_parts.append(orig_chain)
     filter_parts.append("[orig]asplit=2[orig_mix][orig_stem];")
@@ -276,14 +312,22 @@ def _render_edited(
         filter_parts.append(f"[orig_mix]{loudnorm},asplit=2[mix_a][mix_w];")
     filter_complex = "".join(filter_parts)
 
-    ext = container
-    video_out = render_dir / f"video.{ext}"
+    video_out = output_file or render_dir / f"video.{container}"
     mix_out = render_dir / "mix.wav"
     stem_orig_out = render_dir / "stem_original.wav"
     stem_ins_out = render_dir / "stem_inserts.wav"
 
     audio_codec = ["-c:a", "libopus", "-b:a", "160k"] if container == "webm" else ["-c:a", "aac", "-b:a", "192k"]
-    args += ["-filter_complex", filter_complex]
+    if len(filter_complex) > 16000:
+        # Long transcripts can exceed the Windows command-line limit.
+        graph = render_dir / "mix.ffgraph"
+        graph.write_text(filter_complex, encoding="utf-8")
+        # FFmpeg 6 uses the legacy script flag. New builds read option
+        # values from a file with the -/ prefix.
+        legacy = re.match(r"ffmpeg version n?6\.", ffmpeg.version())
+        args += ["-filter_complex_script" if legacy else "-/filter_complex", str(graph)]
+    else:
+        args += ["-filter_complex", filter_complex]
     # Output 1: final video with copied video stream.
     args += ["-map", "0:v:0", "-map", "[mix_a]", "-c:v", "copy", *audio_codec, "-max_muxing_queue_size", "4096"]
     if container in ("mp4", "mov"):
@@ -646,6 +690,8 @@ def render_project(
     quality: str,
     container_requested: str | None = None,
     progress: ProgressCb | None = None,
+    *,
+    target: Destination | None = None,
 ) -> RenderRecord:
     """Run a complete render. Updates the persisted render record as it progresses."""
     progress = progress or (lambda _p, _m: None)
@@ -664,6 +710,7 @@ def render_project(
         db.update_render(project_id, record)
         progress(p, msg)
 
+    temporary: Path | None = None
     try:
         container = resolve_container(project, container_requested)
         record.container = container
@@ -675,7 +722,9 @@ def render_project(
         if variant == "adult":
             details = _render_adult(project, container, render_dir, lambda p, m: update(0.05 + 0.6 * p, m))
         else:
-            details = _render_edited(project, variant, quality, container, render_dir, update, record)
+            if target:
+                temporary = target.temporary_video()
+            details = _render_edited(project, variant, quality, container, render_dir, update, record, temporary)
 
         # Captions
         transcript = _load_transcript(project_id)
@@ -697,7 +746,7 @@ def render_project(
 
         rel = lambda p: p.relative_to(project_dir(project_id)).as_posix() if p else None
         record.outputs = RenderOutputs(
-            video=rel(details["video_out"]),
+            video=None if target else rel(details["video_out"]),
             srt=rel(srt_path),
             vtt=rel(vtt_path),
             stem_original=rel(details.get("stem_orig_out")),
@@ -711,6 +760,9 @@ def render_project(
         record.finished_at = now_iso()
         qc_json_path.write_text(json.dumps(qc.model_dump(), ensure_ascii=False, indent=2), encoding="utf-8")
         qc_md_path.write_text(_write_qc_md(qc, project, record), encoding="utf-8")
+        if target and temporary:
+            target.publish(temporary)
+            temporary = None
         update(1.0, f"Done — QC {qc.overall}", status="done")
 
         # Mark project rendered (without clobbering slot edits made during the render).
@@ -731,6 +783,9 @@ def render_project(
             saved.status = "review" if saved.status == "rendering" else saved.status
             db.save_project(saved)
         raise
+    finally:
+        if temporary:
+            temporary.unlink(missing_ok=True)
 
 
 def _load_transcript(project_id: str) -> dict | None:

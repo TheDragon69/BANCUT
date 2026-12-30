@@ -183,6 +183,7 @@ class RenderRecord(BaseModel):
     error: str | None = None
     provider: str | None = None
     plan_hash: str | None = None
+    export_filename: str | None = None
     outputs: RenderOutputs = Field(default_factory=RenderOutputs)
     qc: QCReport | None = None
     created_at: str

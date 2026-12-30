@@ -63,6 +63,9 @@ class ApproveRequest(BaseModel):
 
 
 class RenderRequest(BaseModel):
+    # The client can request a local dialog, never supply a filesystem path.
+    choose_destination: bool = False
+    ui_language: Literal["en", "ru"] = "en"
     variant: Literal["edited", "clean", "adult"] = "clean"
     quality: Literal["draft", "final"] = "final"
     container: Literal["auto", "mp4", "mov", "webm"] = "auto"

@@ -1,6 +1,6 @@
 # BANCUT — RU/EN speech cleanup
 
-BANCUT detects Russian and English profanity and removes detected speech from the soundtrack and captions. The local studio produces one final video. FFmpeg copies the original picture without adding a watermark or overlays. Watermarks already in the source picture are preserved.
+BANCUT detects Russian and English profanity, fades the flagged words in the soundtrack and removes them from captions. The local studio produces one final video. FFmpeg copies the original picture without adding a watermark or overlays. Watermarks already in the source picture are preserved.
 
 The long-term design and roadmap live in [PLAN.md](PLAN.md); what is implemented versus deferred is tracked in [STATUS.md](STATUS.md).
 
@@ -8,7 +8,7 @@ The long-term design and roadmap live in [PLAN.md](PLAN.md); what is implemented
 
 - **Span-level editing** — only detected spans are rewritten; the rest of the original performance, music, and ambience is preserved. Video is always streamed through with `-c:v copy`.
 - **Video-only upload** — selecting a file starts local transcription, detection and edit planning automatically.
-- **One clean export.** New studio projects mute flagged intervals and omit those words from SRT/VTT captions. The audio cleanup setting also offers bleeps and clean substitutions.
+- **One clean export.** New studio projects use gradual muting and omit flagged words from SRT/VTT captions. The audio cleanup setting also offers bleeps and clean substitutions.
 - **One Preflight panel.** Analysis coverage, audio timing, captions, metadata and applicable speech checks are evaluated for the final export.
 - **Timing fit, not brute force** — each span picks the first rate that fits (0% → +16% → +32% on final renders), then applies at most +10% pitch-preserving tempo stretch. Natural, short, fitted, and too-long spans are reported in QC.
 - **Content-hash caching & parallel synthesis** — audio prep, transcript parse, detection, and TTS takes are cached on disk by content; TTS spans synthesize in parallel and share takes for identical keys.
@@ -28,7 +28,7 @@ If the browser does not open, use the address printed in the window. The studio 
 
 ## Manual setup requirements
 
-- Python 3.12 recommended for the bundled speech recognition dependencies
+- Python 3.12 recommended for the bundled speech recognition dependencies. The studio needs a local desktop and Python's Tkinter module to open the Save As dialog.
 - FFmpeg and ffprobe on `PATH` (FFmpeg 6+; tested with 9.0)
 - Windows for the built-in SAPI voices (`powershell` + `System.Speech`); other platforms can use Edge TTS or the placeholder tone fallback
 - Node.js 20.19+ / 22+ only if you rebuild the review UI (a built `web/dist` is already present)
@@ -75,14 +75,18 @@ Upload `demo.mp4`, then use the Transcript tab to upload `demo.srt`. The sample 
 
 1. **Choose a video.** Set an optional title or language hint before selecting the file. Transcription and analysis start automatically.
 2. **Check the timeline.** Select a marker to jump to the original audio at that time. The Transcript tab accepts corrected timings and wording. Captions previews the cleaned SRT and VTT.
-3. **Render video.** After Preflight is ready, select a format or leave it on Auto. The studio uses final quality. Detected speech is removed automatically, including older spans marked `keep`. Replacements containing flagged language also fall back to mute.
-4. **Save video as…** Choose a filename and folder on the completed render. Browsers without a file picker use normal downloads. Right-click the link and choose **Save link as…** to select a destination. Expand **Captions, audio & quality report** for the other files.
+3. **Set the format.** After Preflight is ready, select a format or leave it on Auto.
+4. **Select Render to…** Choose a filename and folder in the native Save As dialog. Save starts the render and Cancel leaves the queue unchanged. Keep BANCUT running until the render finishes. The browser can be closed after the job starts.
+
+FFmpeg writes a temporary video in the selected folder. Once rendering and quality checks finish, the video takes the selected name. A failed render leaves an existing destination intact. The studio keeps the filename in history and stores captions, audio and reports in the project. The final video stays in the selected folder, even if you delete the project. Older project-stored renders still have a download link.
+
+**Gradual mute** is the default for new studio projects. For an older project using bleeps, choose **Settings → Audio cleanup → Gradual mute** and save. The source fades to 40% amplitude at each word boundary, then fades to silence over the first quarter of the word (up to 100 ms). The end mirrors the beginning. Each word gets its own fade even when two words touch. The edges can be recognizable. Bleeps and clean substitutions still mask the full interval.
 
 The player always previews the original source. Detection depends on the accuracy of the transcript, word timings and lexicon.
 
 ### API compatibility and output formats
 
-The studio only shows clean final renders. Existing scripts can still explicitly request the following outputs through the API. Omitting `variant` and `quality` selects `clean` and `final`.
+The studio only shows clean final renders. Existing scripts can still explicitly request the following outputs through the API. Omitting `variant` and `quality` selects `clean` and `final`. The table describes standard API renders. A local studio request sets `choose_destination: true` to open the native dialog for a final clean video. Cancel returns HTTP 204. On success the record has `export_filename` and `outputs.video` is null because the file lives outside the project. The API does not accept a filesystem path from the browser.
 
 | Variant | Audio | Outputs |
 |---|---|---|
@@ -188,6 +192,7 @@ app/
   transcripts.py   SRT/VTT/JSON/TXT parsing, word alignment helpers, SRT/VTT formatting
   asr.py           Local faster-whisper transcription
   profanity.py     RU/EN lexicon detection, pymorphy3 lemmatization, context rules
+  destination.py   Local Save As dialog and video file publication
   planner.py       Detection grouping → slots, clean-text building, candidates, plan hash, approval
   textutil.py      Caption tidy-up, punctuation/syllable helpers
   preflight.py     Metadata/plan/timing/consent/provider/caption preflight per variant
