@@ -1,8 +1,8 @@
 # BANCUT project handbook
 
-[English guide](README.md) · [Руководство на русском](README.ru.md) · [Release v0.1.0](https://github.com/TheDragon69/BANCUT/releases/tag/v0.1.0)
+[English guide](README.md) · [Руководство на русском](README.ru.md) · [Release v0.1.1](https://github.com/TheDragon69/BANCUT/releases/tag/v0.1.1)
 
-**Reviewed 2026-12-30** against application commit `e04d2b5` and the v0.1.0 packages. This is the single record of product decisions, implementation status, engineering reference, measurements, roadmap and change history.
+**Reviewed 2026-12-30** for the v0.1.1 long-recording update. This is the single record of product decisions, implementation status, engineering reference, measurements, roadmap and change history.
 
 [Current scope](#current-scope) · [Pipeline](#pipeline) · [Render contract](#render-contract) · [Configuration](#configuration) · [API](#api-overview) · [Source map](#project-layout) · [Verification](#verification) · [Roadmap](#roadmap) · [History](#change-history)
 
@@ -21,13 +21,13 @@ BANCUT is a local desktop workflow served in a browser. It identifies Russian an
 
 ### Release baseline
 
-The [v0.1.0 packaging branch](https://github.com/TheDragon69/BANCUT/tree/release/v0.1.0) adds [installer sources](https://github.com/TheDragon69/BANCUT/tree/v0.1.0/packaging) and a [GitHub Actions workflow](https://github.com/TheDragon69/BANCUT/blob/v0.1.0/.github/workflows/packages.yml) at `82512f8`. The original application checkout on `main` has the Windows launcher and the cross-platform Python source. The release tag also contains the packaging files. The packages use the committed `web/dist` and fetch Python dependencies at setup. A later source or documentation commit does not change those downloads.
+The [v0.1.1 packaging branch](https://github.com/TheDragon69/BANCUT/tree/release/v0.1.1) adds [installer sources](https://github.com/TheDragon69/BANCUT/tree/v0.1.1/packaging) and a [GitHub Actions workflow](https://github.com/TheDragon69/BANCUT/blob/v0.1.1/.github/workflows/packages.yml). The original application checkout on `main` has the Windows launcher and the cross-platform Python source. The release tag also contains the packaging files. The packages use the committed `web/dist` and fetch Python dependencies at setup. A later source or documentation commit does not change those downloads.
 
 - Windows installs per user or runs from a writable extracted directory. The launcher can fetch uv, Python 3.12 and FFmpeg. State defaults to `data/` alongside the launcher.
 - Linux installs the DEB under `/opt/BANCUT` with a `bancut` command. The archive installer uses `~/.local/opt/bancut` and `~/.local/bin/bancut`. Data defaults to `$XDG_DATA_HOME/bancut/data` or `~/.local/share/bancut/data`.
 - The Mac PKG installs `/Applications/BANCUT/BANCUT.command`. Data defaults to `~/Library/Application Support/BANCUT/data`. Linux and Mac launchers require FFmpeg and ffprobe and use a per-user Python environment. Intel Mac compatibility remains unverified.
 
-For a new release, check the app and UI versions, rebuild the tracked UI if needed, and bring the packaging changes forward to the new source revision. Update the versioned branch trigger, installer metadata, paths and filenames. Verify the archive contents, installation and startup on each target, compare asset checksums, and update the release links in both guides after publication. The v0.1.0 workflow builds artifacts on its release branch. It does not publish releases automatically.
+For a new release, check the app and UI versions, rebuild the tracked UI if needed, and bring the packaging changes forward to the new source revision. Update the versioned branch trigger, installer metadata, paths and filenames. Verify the archive contents, installation and startup on each target, compare asset checksums, and update the release links in both guides after publication. The v0.1.1 workflow builds artifacts on its release branch. It does not publish releases automatically.
 
 ## Pipeline
 
@@ -40,6 +40,8 @@ For a new release, check the app and UI versions, rebuild the tracked UI if need
 ### Jobs and storage
 
 SQLite stores project and voice records, including consents. Project folders contain the source, transcript, fitted takes and render artifacts. The in-process worker pool reports progress through polling. Conflicting active jobs for one project return HTTP 409. Keep the server running until work completes.
+
+**Long recordings (v0.1.1).** The studio streams the request directly to project storage to avoid a second full-size temporary file. Both import routes enforce explicit limits during transfer. The disk check covers the source copy only. Analysis reads waveform peaks one bucket at a time and runs ASR in ten-minute windows with up to two seconds of context on each side. Word midpoints determine window ownership and timestamps use the original timeline. Recognition can vary near boundaries. Loudness QC can run longer than five minutes. Six hours of gradual mute uses about 9 GB of PCM files including analysis and two render WAVs. Longer recordings can exceed the classic WAV size range at about 6 h 13 min per 48 kHz stereo PCM16 track.
 
 Content keys allow reuse of audio, ASR results, detections and synthesized takes. ASR keys include the model and language hint. TTS keys include engine, voice, language, text, rate and style. Per-key locking and atomic WAV publication prevent duplicate work. The render pool can process up to four TTS slots concurrently. Cache stats and deletion of cached TTS takes are available via the API. Deleting a project leaves external exports and shared caches in place.
 
@@ -84,7 +86,7 @@ Set variables before starting the server. Matching `BANCUT_*` values override le
 | `BANCUT_DATA_DIR` | `<repo>/data` | Root for `app.db`, per-project folders, and caches. Read at import time. |
 | `BANCUT_FFMPEG` / `BANCUT_FFPROBE` | `ffmpeg` / `ffprobe` | Binary names or full paths. |
 | `BANCUT_POWERSHELL` | `powershell` | PowerShell used for SAPI voice discovery/synthesis on Windows. |
-| `BANCUT_MAX_UPLOAD_MB` | `4096` | Maximum video upload size in MiB. |
+| `BANCUT_MAX_UPLOAD_MB` | `0` (v0.1.1), `4096` (v0.1.0) | Maximum video size in MiB. Zero disables the cap in v0.1.1. |
 | `BANCUT_WORKERS` | `2` | Worker threads for background analyze/render jobs. |
 | `BANCUT_WHISPER_DEVICE` | `cpu` | Use `cuda` for GPU transcription if the required NVIDIA libraries are installed. |
 | `BANCUT_WHISPER_MODEL` | `small` | faster-whisper model name/size when ASR is installed. |
@@ -99,6 +101,7 @@ Use `/docs` for interactive schemas and `/openapi.json` for the machine-readable
 | `GET /api/health` | Service version, Python/FFmpeg, provider status, ASR info, pipeline stages, cache stats, voices. |
 | `GET /api/cache/stats`, `DELETE /api/cache/tts` | Cache counters / drop cached TTS takes. |
 | `GET /api/projects`, `POST /api/projects` | List summaries / upload a video with optional transcript (`file`, optional `transcript`, `title`, `description`, `mode`, `language_hint`) → `201 {project, job}`. |
+| `POST /api/projects/video` (v0.1.1) | Raw video body for clean projects. Query parameters are `filename`, optional `title` and `language_hint`. Returns `201 {project, job}`. |
 | `GET/PATCH/DELETE /api/projects/{id}` | Fetch (with embedded preflight), update settings/metadata, delete (project + files). |
 | `POST /api/projects/{id}/analyze` | Repeat analysis and retain matching review decisions → `{job}`. |
 | `POST /api/projects/{id}/transcript` | Upload a replacement transcript (up to 20 MiB) and queue analysis → `{job, cues, words}`. |
@@ -170,6 +173,8 @@ npm run build
 
 ### Results on 2026-12-30
 
+Version 0.1.1 passed 109 tests and the web build. A padded MP4 of 4,294,989,486 bytes passed streamed import and probing with job submission stubbed. A six-hour synthetic WAV produced 480 waveform buckets and 36 ASR windows, with a simulated last word ending at 21,600 s. The cached small model recognized speech after 600 s in a separate sample. A full six-hour speech recognition and export run remains unverified.
+
 Windows, application `e04d2b5`, placeholder tones, final quality, model downloads disabled for this run (`HF_HUB_OFFLINE=1`). All 106 pytest tests passed. Smoke found four detections in three slots. All three jobs finished, and the clean captions had no flagged terms. QC warned about placeholder synthesis, back-ASR, clean timing/fit and original loudness. TypeScript and the production build passed using installed dependencies and a temporary output directory.
 
 | Three runs, synthetic 12 s clip with supplied SRT | Cold (ms) | Warm runs (ms) | All runs p50 / p95 (ms) |
@@ -189,7 +194,7 @@ The original phases overlap. Core editing and local product features shipped bef
 | Phase | Current position | Next evidence needed |
 |---|---|---|
 | 0. Evaluation and rights | Synthetic fixtures and consent records exist. | Assemble 100 authorized RU/EN clips spanning formats, accents, noise, music and overlap. Label words and timings. Document permissions, retention, cost and evaluation criteria. |
-| 1. Core workflow | The local API and studio cover the end-to-end workflow. | Run the corpus through analysis, correction, export and QC. Log missed words, false positives and timestamp errors separately for each language. |
+| 1. Core workflow | The local API and studio cover editing. Version 0.1.1 adds long imports and windowed ASR. | Run the corpus and a complete six-hour stream through analysis, correction, export and QC. Measure disk use and missed or repeated words near window boundaries. |
 | 2. Quality and speed | Caching, parallel synthesis, rate selection, draft API rendering and QC are in place. | Compare providers and phrase choices on the same slots. Prioritize overflow and audible artifacts, then profile cold and warm runs. |
 | 3. Product delivery | Local studio and seven packages released. | Exercise first launch, Save As, cancel, overwrite protection, upgrades and removal on clean desktops. Assess installer signing and Mac notarization. |
 | 4. Ongoing tuning | Benchmark scripts provide a repeatable baseline. | Track regressions against a fixed corpus and native-speaker ratings. Record hardware, models, provider, cost and sample counts with results. |
@@ -219,6 +224,7 @@ For each program update, revise the affected sections above and both GitHub guid
 
 | Date | Revision | Change and verification |
 |---|---|---|
+| 2026-12-30 | [v0.1.1](https://github.com/TheDragon69/BANCUT/releases/tag/v0.1.1) | Removed the default video cap, streamed studio uploads, bounded waveform and ASR reads and extended loudness QC. Restart and refresh, no data migration. Explicit caps remain. Tests, build, large import and timing checks passed. Full six-hour export still needs validation. |
 | 2026-12-30 | Documentation | Consolidated design, status, roadmap and engineering reference. Added the Russian guide. No application or data migration. See [verification](#verification). |
 | 2026-12-30 | [v0.1.0](https://github.com/TheDragon69/BANCUT/releases/tag/v0.1.0) | Published seven assets for Windows, Linux and macOS after hosted setup checks. |
 | 2026-12-30 | `e04d2b5` | Choose the destination before rendering. Fade detected words individually. Existing projects can change the audio cleanup default in Settings. |

@@ -48,13 +48,8 @@ function UploadCard({ onCreated, notify }: { onCreated: (project: Project, job: 
     setFile(video);
     setLocalError(null);
     setSubmitting(true);
-    const form = new FormData();
-    form.append('file', video);
-    if (title.trim()) form.append('title', title.trim());
-    form.append('mode', 'clean');
-    form.append('language_hint', languageHint);
     try {
-      const res = await api.createProject(form);
+      const res = await api.createProject(video, title.trim(), languageHint);
       onCreated(res.project, res.job);
     } catch (err) {
       const lines = errorLines(err);

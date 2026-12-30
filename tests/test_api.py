@@ -1082,3 +1082,35 @@ def test_voices_consents_and_custom_voice_lifecycle(client, monkeypatch):
     assert client.get("/api/consents").json() == []
     assert client.delete(f"/api/consents/{second['id']}").status_code == 404
     assert client.get(f"/api/voices/{vid}/consents").status_code == 404
+
+def test_streamed_video_limits_and_cleanup(client, monkeypatch):
+    url = "/api/projects/video?filename=stream.mp4"
+    monkeypatch.setattr(config, "MAX_UPLOAD_BYTES", 4)
+    for response in (
+        client.post(url, content=b"12345"),
+        client.post(url, content=iter([b"1234", b"5"])),
+        client.post("/api/projects", files={"file": ("clip.mp4", b"12345")}),
+    ):
+        assert response.status_code == 413
+        assert "BANCUT_MAX_UPLOAD_MB" in response.json()["detail"]
+    assert client.post(url, content=b"").status_code == 422
+    assert list(config.PROJECTS_DIR.iterdir()) == []
+
+
+def test_studio_video_stream(client, demo_video, monkeypatch):
+    from app.transcripts import parse_transcript
+
+    monkeypatch.setattr(asr, "asr_available", lambda: True)
+    monkeypatch.setattr(asr, "transcribe", lambda path, hint: parse_transcript("demo.srt", DEMO_SRT.encode()))
+    video = demo_video.read_bytes()
+    response = client.post(
+        "/api/projects/video", params={"filename": "stream.mp4", "title": "A & B", "language_hint": "en"},
+        content=iter([video[:100], video[100:]]),
+    )
+    assert response.status_code == 201
+    project = response.json()["project"]
+    assert project["title"] == "A & B" and project["language_hint"] == "en"
+    assert project["default_clean_action"] == "mute"
+    assert wait_job(client, response.json()["job"]["id"])["status"] == "done"
+    assert (config.PROJECTS_DIR / project["id"] / "source.mp4").read_bytes() == video
+    assert len(_project(client, project["id"])["slots"]) == 3

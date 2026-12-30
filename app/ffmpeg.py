@@ -138,6 +138,19 @@ def read_wav_mono(path: str | Path) -> tuple[np.ndarray, int]:
     return data, rate
 
 
+def analysis_waveform(path: Path, buckets: int = 480) -> list[float]:
+    """Get peaks one bucket at a time from the cached mono PCM16 WAV."""
+    with wave.open(str(path), "rb") as wav:
+        edges = np.linspace(0, wav.getnframes(), buckets + 1, dtype=int)
+        peaks = []
+        for frames in np.diff(edges):
+            raw = wav.readframes(int(frames))
+            samples = np.frombuffer(raw, dtype="<i2").astype(np.int32)
+            peaks.append(int(np.abs(samples).max(initial=0)))
+    top = max(peaks) or 1
+    return [round(peak / top, 3) for peak in peaks]
+
+
 def compute_waveform(src: str | Path, buckets: int = 480) -> list[float]:
     proc = subprocess.run(
         [config.FFMPEG, "-hide_banner", "-nostdin", "-v", "error", "-i", str(src), "-vn", "-map", "0:a:0",
@@ -178,8 +191,7 @@ def measure_loudness(path: str | Path) -> dict:
     """EBU R128 integrated loudness and true peak using FFmpeg's ebur128 filter."""
     proc = run(
         [config.FFMPEG, "-hide_banner", "-nostdin", "-i", str(path), "-vn", "-map", "0:a:0",
-         "-af", "ebur128=peak=true", "-f", "null", "-"],
-        timeout=300,
+         "-af", "ebur128=peak=true:framelog=verbose", "-f", "null", "-"],
         check=False,
     )
     text = proc.stderr.decode("utf-8", errors="replace")

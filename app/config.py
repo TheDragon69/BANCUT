@@ -28,7 +28,7 @@ FFMPEG = setting("FFMPEG", "ffmpeg")
 FFPROBE = setting("FFPROBE", "ffprobe")
 POWERSHELL = setting("POWERSHELL", "powershell")
 
-MAX_UPLOAD_BYTES = int(setting("MAX_UPLOAD_MB", "4096")) * 1024 * 1024
+MAX_UPLOAD_BYTES = int(setting("MAX_UPLOAD_MB", "0")) * 1024 * 1024
 WEB_CONCURRENCY = int(setting("WORKERS", "2"))
 ALLOWED_VIDEO_EXT = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".ts", ".flv", ".wmv", ".mpg", ".mpeg"}
 ALLOWED_TRANSCRIPT_EXT = {".srt", ".vtt", ".json", ".txt"}

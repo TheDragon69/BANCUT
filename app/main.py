@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import re
 import shutil
@@ -12,6 +13,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import anyio
 from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -99,26 +101,42 @@ def _summary(project: Project) -> ProjectSummary:
     )
 
 
-async def _save_upload(upload: UploadFile, dest: Path, limit: int) -> int:
-    dest.parent.mkdir(parents=True, exist_ok=True)
+async def _upload_chunks(file: UploadFile):
+    while chunk := await file.read(1 << 20):
+        yield chunk
+
+
+async def _save_upload(upload: Request | UploadFile, dest: Path) -> None:
+    limit = config.MAX_UPLOAD_BYTES
+    too_large = HTTPException(413, f"Video exceeds BANCUT_MAX_UPLOAD_MB ({limit // 1048576} MiB).")
+    if isinstance(upload, Request):
+        length = upload.headers.get("content-length")
+        size = int(length) if length and length.isdecimal() else None
+        chunks = upload.stream()
+    else:
+        size = upload.size
+        chunks = _upload_chunks(upload)
+    if limit and size is not None and size > limit:
+        raise too_large
+    if size and size > shutil.disk_usage(dest.parent).free:
+        raise HTTPException(507, "Not enough free disk space in the BANCUT data folder for this video.")
     total = 0
     try:
-        with open(dest, "wb") as out:
-            while True:
-                chunk = await upload.read(1 << 20)
-                if not chunk:
-                    break
+        async with await anyio.open_file(dest, "wb") as out:
+            async for chunk in chunks:
                 total += len(chunk)
-                if total > limit:
-                    raise HTTPException(status_code=413, detail="Upload is larger than the configured limit.")
-                out.write(chunk)
-    except HTTPException:
-        dest.unlink(missing_ok=True)
+                if limit and total > limit:
+                    raise too_large
+                if chunk:
+                    await out.write(chunk)
+    except OSError as exc:
+        if exc.errno == errno.ENOSPC:
+            raise HTTPException(507, "Disk full while saving the video in the BANCUT data folder.") from exc
         raise
-    if total == 0:
-        dest.unlink(missing_ok=True)
-        raise HTTPException(status_code=422, detail="Uploaded file is empty.")
-    return total
+    if not total:
+        raise HTTPException(422, "Uploaded file is empty.")
+    if size is not None and total != size:
+        raise HTTPException(400, "Incomplete video upload.")
 
 
 def _cleanup_project(project_id: str) -> None:
@@ -216,7 +234,19 @@ async def create_project(
     language_hint: str = Form("auto"),
     transcript: UploadFile | None = File(None),
 ) -> dict:
-    filename = file.filename or "video"
+    return await _create_project(file, file.filename or "video", title, description, mode, language_hint, transcript)
+
+
+@app.post("/api/projects/video", status_code=201)
+async def upload_video(request: Request, filename: str, title: str = "", language_hint: str = "auto") -> dict:
+    """Stream the studio's video directly to project storage without a multipart temp copy."""
+    return await _create_project(request, filename, title, "", "clean", language_hint, None)
+
+
+async def _create_project(
+    file: Request | UploadFile, filename: str, title: str | None, description: str,
+    mode: str, language_hint: str, transcript: UploadFile | None,
+) -> dict:
     ext = Path(filename).suffix.lower()
     if ext not in config.ALLOWED_VIDEO_EXT:
         raise HTTPException(status_code=422, detail=f"Unsupported video format '{ext or 'none'}'. Use: {', '.join(sorted(config.ALLOWED_VIDEO_EXT))}.")
@@ -230,7 +260,7 @@ async def create_project(
     pdir.mkdir(parents=True, exist_ok=True)
     source_path = pdir / f"source{ext}"
     try:
-        await _save_upload(file, source_path, config.MAX_UPLOAD_BYTES)
+        await _save_upload(file, source_path)
         try:
             media = ffmpeg.probe_media(source_path)
         except Exception as exc:
@@ -252,7 +282,7 @@ async def create_project(
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
             (pdir / "transcript.json").write_text(json.dumps(parsed, ensure_ascii=False), encoding="utf-8")
             transcript_filename = transcript.filename
-    except Exception:
+    except BaseException:  # Also clean up interrupted uploads.
         shutil.rmtree(pdir, ignore_errors=True)
         raise
 
