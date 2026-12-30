@@ -197,9 +197,6 @@ def _render_edited(
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
     else:
-        # Even when no TTS is needed, validate the configured provider only when explicit.
-        if project.tts_provider != "auto":
-            tts_mod.resolve_provider(project)
         engines.add("none")
 
     record.provider = ",".join(sorted(engines))
@@ -214,6 +211,18 @@ def _render_edited(
     orig_chain = (
         "[0:a:0]aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
     )
+    if regions and variant == "clean":
+        # volume evaluates once per audio frame. Use 1 ms frames and place
+        # the fades *outside* the detected intervals, including at the edges.
+        # Merge nearby windows so one fade cannot unmute the next detection.
+        windows: list[tuple[float, float, float]] = []
+        for start, end, _ in regions:
+            left, right = start - 0.016, end + 0.016
+            if windows and left <= windows[-1][1]:
+                left = windows.pop()[0]
+            windows.append((left, right, 0.0))
+        regions = windows
+        orig_chain += ",asetnsamples=n=48:p=0"
     if regions:
         orig_chain += f",volume=volume='{_envelope_expr(regions)}':eval=frame"
     orig_chain += "[orig];"
@@ -532,8 +541,8 @@ def _build_qc(
         else:
             add("tts_provider", "Speech provider", "pass", f"Synthesized with: {', '.join(providers)}.")
     elif not is_adult:
-        add("tts_fits", "Speech fits slots", "skipped", "No synthesized speech in this variant.")
-        add("first_candidate_fit", "First-candidate fit rate", "skipped", "No synthesized speech in this variant.")
+        add("tts_fits", "Speech fits slots", "skipped", "No synthesized speech.")
+        add("first_candidate_fit", "First-candidate fit rate", "skipped", "No synthesized speech.")
 
     # --- click check
     if mix_out and mix_out.exists() and details["edits"]:
@@ -567,7 +576,7 @@ def _build_qc(
 
     back_asr_mean: float | None = None
     if not tts_edits:
-        add("back_asr", "Back-ASR intelligibility check", "skipped", "No synthesized speech in this variant.")
+        add("back_asr", "Back-ASR intelligibility check", "skipped", "No synthesized speech.")
     elif not asr_mod.asr_available():
         add("back_asr", "Back-ASR intelligibility check", "skipped",
             "Speech recognition unavailable; automated word-recognition check was not run.")

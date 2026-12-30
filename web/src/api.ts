@@ -8,10 +8,8 @@ import type {
   Language,
   Project,
   ProjectSummary,
-  Quality,
   RenderRecord,
   Transcript,
-  Variant,
   Voice,
   Phrasebank,
   CacheStats,
@@ -109,22 +107,17 @@ export const api = {
   },
   getWaveform: (id: string) => request<number[]>(`/api/projects/${id}/waveform`),
 
-  patchSlot: (projectId: string, slotId: string, patch: Record<string, unknown>) =>
-    request<Project>(`/api/projects/${projectId}/slots/${slotId}`, json('PATCH', patch)),
-  addSlot: (projectId: string, body: Record<string, unknown>) =>
-    request<Project>(`/api/projects/${projectId}/slots`, json('POST', body)),
-  deleteSlot: (projectId: string, slotId: string) =>
-    request<Project>(`/api/projects/${projectId}/slots/${slotId}`, { method: 'DELETE' }),
-
-
-  startRender: (projectId: string, body: { variant: Variant; quality: Quality; container: Container | 'auto' }) =>
-    request<{ job: Job; render: RenderRecord }>(`/api/projects/${projectId}/render`, json('POST', body)),
+  startRender: (projectId: string, container: Container | 'auto') =>
+    request<{ job: Job; render: RenderRecord }>(
+      `/api/projects/${projectId}/render`,
+      json('POST', { variant: 'clean', quality: 'final', container }),
+    ),
   getJob: (jobId: string) => request<Job>(`/api/jobs/${jobId}`),
   listJobs: (projectId: string) => request<Job[]>(`/api/projects/${projectId}/jobs`),
   getRender: (projectId: string, renderId: string) =>
     request<RenderRecord>(`/api/projects/${projectId}/renders/${renderId}`),
-  getCaptions: (projectId: string, variant: Variant) =>
-    request<CaptionsPreview>(`/api/projects/${projectId}/captions?variant=${variant}`),
+  getCaptions: (projectId: string) =>
+    request<CaptionsPreview>(`/api/projects/${projectId}/captions?variant=clean`),
 
   listVoices: () => request<Voice[]>('/api/voices'),
   createVoice: (body: {

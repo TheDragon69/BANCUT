@@ -1,36 +1,18 @@
 import { useI18n } from '../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sourceUrl } from '../api';
-import type { Slot } from '../types';
+import type { Detection } from '../types';
 import { fmtClock } from '../util';
 import Timeline from './Timeline';
-
-export interface SeekRequest {
-  time: number;
-  nonce: number;
-}
 
 interface Props {
   projectId: string;
   duration: number;
   waveform: number[];
-  slots: Slot[];
-  selectedSlotId: string | null;
-  seekRequest: SeekRequest | null;
-  onSelectSlot: (slotId: string) => void;
-  onTime: (time: number) => void;
+  detections: Detection[];
 }
 
-export default function PlayerPanel({
-  projectId,
-  duration,
-  waveform,
-  slots,
-  selectedSlotId,
-  seekRequest,
-  onSelectSlot,
-  onTime,
-}: Props) {
+export default function PlayerPanel({ projectId, duration, waveform, detections }: Props) {
   const { t } = useI18n();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [time, setTime] = useState(0);
@@ -41,16 +23,6 @@ export default function PlayerPanel({
   useEffect(() => {
     if (duration > 0) setMediaDuration((cur) => (cur > 0 ? cur : duration));
   }, [duration]);
-
-  const reportedTime = useRef(0);
-  const report = useCallback(
-    (t: number) => {
-      if (Math.abs(t - reportedTime.current) < 0.001) return;
-      reportedTime.current = t;
-      onTime(t);
-    },
-    [onTime],
-  );
 
   const seek = useCallback(
     (target: number) => {
@@ -65,17 +37,9 @@ export default function PlayerPanel({
         }
       }
       setTime(t);
-      report(t);
     },
-    [duration, mediaDuration, report],
+    [duration, mediaDuration],
   );
-
-  useEffect(() => {
-    if (!seekRequest) return;
-    seek(seekRequest.time);
-    // Only react to new seek requests, not to seek identity changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seekRequest?.nonce]);
 
   const togglePlay = () => {
     const v = videoRef.current;
@@ -111,16 +75,8 @@ export default function PlayerPanel({
             if (Number.isFinite(d) && d > 0) setMediaDuration(d);
             setTime(e.currentTarget.currentTime);
           }}
-          onTimeUpdate={(e) => {
-            const t = e.currentTarget.currentTime;
-            setTime(t);
-            report(t);
-          }}
-          onSeeked={(e) => {
-            const t = e.currentTarget.currentTime;
-            setTime(t);
-            report(t);
-          }}
+          onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+          onSeeked={(e) => setTime(e.currentTarget.currentTime)}
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
           onEnded={() => setPlaying(false)}
@@ -146,15 +102,9 @@ export default function PlayerPanel({
       <Timeline
         duration={total}
         waveform={waveform}
-        slots={slots}
+        detections={detections}
         currentTime={time}
-        selectedSlotId={selectedSlotId}
         onSeek={seek}
-        onSelectSlot={(slotId) => {
-          onSelectSlot(slotId);
-          const slot = slots.find((s) => s.id === slotId);
-          if (slot) seek(slot.start);
-        }}
       />
     </div>
   );

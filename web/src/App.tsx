@@ -1,4 +1,4 @@
-import { modeLabel, statusLabel, localizeMessage, useI18n } from './i18n';
+import { statusLabel, localizeMessage, useI18n } from './i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorLines } from './api';
 import type {
@@ -7,15 +7,11 @@ import type {
   Job,
   Project,
   ProjectSummary,
-  Quality,
-  Variant,
-  Voice,
 } from './types';
 import CaptionsPanel from './components/CaptionsPanel';
-import PlayerPanel, { type SeekRequest } from './components/PlayerPanel';
+import PlayerPanel from './components/PlayerPanel';
 import ProjectSettings from './components/ProjectSettings';
 import RenderSide from './components/RenderSide';
-import SlotsPanel from './components/SlotsPanel';
 import TranscriptPanel from './components/TranscriptPanel';
 import VoicesPanel from './components/VoicesPanel';
 import { fmtBytes, fmtDateTime, fmtDuration, fmtNumber } from './util';
@@ -43,7 +39,6 @@ function UploadCard({ onCreated, notify }: { onCreated: (project: Project, job: 
   const { t } = useI18n();
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
-  const [mode, setMode] = useState<'annotate' | 'dub' | 'clean'>('dub');
   const [languageHint, setLanguageHint] = useState<'auto' | 'ru' | 'en'>('auto');
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -56,7 +51,7 @@ function UploadCard({ onCreated, notify }: { onCreated: (project: Project, job: 
     const form = new FormData();
     form.append('file', video);
     if (title.trim()) form.append('title', title.trim());
-    form.append('mode', mode);
+    form.append('mode', 'clean');
     form.append('language_hint', languageHint);
     try {
       const res = await api.createProject(form);
@@ -99,7 +94,7 @@ function UploadCard({ onCreated, notify }: { onCreated: (project: Project, job: 
       </div>
       <details className="upload-options">
         <summary>{t('upload.options')}</summary>
-        <div className="form-grid three">
+        <div className="form-grid two">
           <label className="field">
             <span className="field-label">{t('upload.title')}</span>
             <input
@@ -109,14 +104,6 @@ function UploadCard({ onCreated, notify }: { onCreated: (project: Project, job: 
               placeholder={t('upload.titlePlaceholder')}
               onChange={(e) => setTitle(e.target.value)}
             />
-          </label>
-          <label className="field">
-            <span className="field-label">{t('upload.workflowMode')}</span>
-            <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
-              <option value="annotate">{t('upload.modeAnnotate')}</option>
-              <option value="dub">{t('upload.modeDub')}</option>
-              <option value="clean">{t('upload.modeClean')}</option>
-            </select>
           </label>
           <label className="field">
             <span className="field-label">{t('upload.languageHint')}</span>
@@ -179,13 +166,10 @@ function ProjectsView({
                 <div className="project-row-title">
                   <strong>{p.title}</strong>
                   <StatusPill status={p.status} />
-                  <span className="pill subtle">{modeLabel(t, p.mode)}</span>
                 </div>
                 <div className="project-row-meta">
                   <span>{fmtDuration(p.duration)}</span>
                   <span>{t('projects.metaDetections', { count: p.detections })}</span>
-                  <span>{t('projects.metaSpans', { count: p.slots })}</span>
-                  <span>{t('projects.metaRenders', { count: p.renders })}</span>
                   <span>{t('projects.updated', { date: fmtDateTime(p.updated_at) })}</span>
                 </div>
               </div>
@@ -217,13 +201,9 @@ function ProjectView({
   const [project, setProject] = useState<Project | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [job, setJob] = useState<Job | null>(initialJob);
-  const [voices, setVoices] = useState<Voice[]>([]);
   const [waveform, setWaveform] = useState<number[]>([]);
   const [waveformNonce, setWaveformNonce] = useState(0);
   const [tab, setTab] = useState<ProjectTab>('review');
-  const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
-  const [seekRequest, setSeekRequest] = useState<SeekRequest | null>(null);
-  const currentTimeRef = useRef(0);
   const requestSeq = useRef(0);
 
   const loadProject = useCallback(async () => {
@@ -239,10 +219,6 @@ function ProjectView({
 
   useEffect(() => {
     void loadProject();
-    api
-      .listVoices()
-      .then(setVoices)
-      .catch(() => setVoices([]));
   }, [loadProject]);
 
   // Waveform for the timeline: fetch once the project has finished analyzing (or is already reviewable).
@@ -265,12 +241,12 @@ function ProjectView({
 
   const jobActive = Boolean(job && (job.status === 'queued' || job.status === 'running'));
   const projectActive = project?.status === 'analyzing' || project?.status === 'rendering';
-  const shouldPoll = jobActive || projectActive;
+  const busy = jobActive || projectActive;
   const jobId = job?.id ?? null;
   const jobStatus = job?.status ?? null;
 
   useEffect(() => {
-    if (!shouldPoll) return;
+    if (!busy) return;
     let cancelled = false;
     let timer: number | null = null;
 
@@ -323,20 +299,13 @@ function ProjectView({
       if (timer !== null) window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shouldPoll, projectId, jobId, jobStatus, notify, t]);
+  }, [busy, projectId, jobId, jobStatus, notify, t]);
 
-  // Keep the selection valid when the span list changes (e.g. re-analysis).
-  useEffect(() => {
-    if (project && selectedSlotId && !project.slots.some((s) => s.id === selectedSlotId)) {
-      setSelectedSlotId(null);
-    }
-  }, [project, selectedSlotId]);
-
-  const mutate = useCallback(
-    async (fn: () => Promise<Project>): Promise<boolean> => {
+  const patchProject = useCallback(
+    async (patch: Record<string, unknown>): Promise<boolean> => {
       const mySeq = ++requestSeq.current;
       try {
-        const p = await fn();
+        const p = await api.patchProject(projectId, patch);
         if (mySeq === requestSeq.current) setProject(p);
         return true;
       } catch (err) {
@@ -344,39 +313,13 @@ function ProjectView({
         return false;
       }
     },
-    [notify],
-  );
-
-  const busy = jobActive || projectActive;
-
-  const patchSlot = useCallback(
-    (slotId: string, patch: Record<string, unknown>) => mutate(() => api.patchSlot(projectId, slotId, patch)),
-    [mutate, projectId],
-  );
-
-  const addSlot = useCallback(
-    (body: Record<string, unknown>) => mutate(() => api.addSlot(projectId, body)),
-    [mutate, projectId],
-  );
-
-  const deleteSlot = useCallback(
-    async (slotId: string) => {
-      const ok = await mutate(() => api.deleteSlot(projectId, slotId));
-      if (ok) setSelectedSlotId((cur) => (cur === slotId ? null : cur));
-      return ok;
-    },
-    [mutate, projectId],
-  );
-
-  const patchProject = useCallback(
-    (patch: Record<string, unknown>) => mutate(() => api.patchProject(projectId, patch)),
-    [mutate, projectId],
+    [notify, projectId],
   );
 
   const startRender = useCallback(
-    async (req: { variant: Variant; quality: Quality; container: Container | 'auto' }): Promise<boolean> => {
+    async (container: Container | 'auto'): Promise<boolean> => {
       try {
-        const res = await api.startRender(projectId, req);
+        const res = await api.startRender(projectId, container);
         requestSeq.current += 1;
         setJob(res.job);
         setProject((cur) =>
@@ -394,7 +337,7 @@ function ProjectView({
         return false;
       }
     },
-    [notify, projectId, t],
+    [notify, projectId],
   );
 
   const reanalyze = useCallback(async () => {
@@ -436,17 +379,6 @@ function ProjectView({
     }
   }, [notify, onProjectDeleted, projectId, t]);
 
-  const handleTime = useCallback((t: number) => {
-    currentTimeRef.current = t;
-  }, []);
-  const getCurrentTime = useCallback(() => currentTimeRef.current, []);
-  const requestSeek = useCallback((t: number) => {
-    setSeekRequest((prev) => ({ time: t, nonce: (prev?.nonce ?? 0) + 1 }));
-  }, []);
-  const handleSelectSlot = useCallback((slotId: string | null) => {
-    setSelectedSlotId(slotId);
-  }, []);
-
   if (!project) {
     return (
       <div className="project-view">
@@ -472,7 +404,7 @@ function ProjectView({
   }
 
   const tabs: Array<[ProjectTab, string]> = [
-    ['review', t('project.tabReview', { count: project.slots.length })],
+    ['review', t('project.tabReview')],
     ['transcript', t('project.tabTranscript')],
     ['captions', t('project.tabCaptions')],
     ['settings', t('project.tabSettings')],
@@ -520,7 +452,6 @@ function ProjectView({
           <h1 className="project-title">{project.title}</h1>
           <div className="project-meta">
             <StatusPill status={project.status} />
-            <span className="pill subtle">{modeLabel(t, project.mode)}</span>
             <span className="pill subtle">{fmtDuration(project.media?.duration ?? 0)}</span>
             {project.media?.width && project.media?.height && (
               <span className="pill subtle">
@@ -530,11 +461,6 @@ function ProjectView({
             )}
             {project.media?.video_codec && <span className="pill subtle">{project.media.video_codec}</span>}
             <span className="pill subtle">{project.source_filename}</span>
-            {project.slots.length > 0 && (
-              <span className="pill subtle">
-                {t('project.spansDetections', { spans: project.slots.length, detections: project.detections.length })}
-              </span>
-            )}
           </div>
         </div>
         <div className="project-header-actions">
@@ -570,24 +496,9 @@ function ProjectView({
                 projectId={project.id}
                 duration={project.media?.duration ?? 0}
                 waveform={waveform}
-                slots={project.slots}
-                selectedSlotId={selectedSlotId}
-                seekRequest={seekRequest}
-                onSelectSlot={handleSelectSlot}
-                onTime={handleTime}
+                detections={project.detections}
               />
             </section>
-            <SlotsPanel
-              project={project}
-              voices={voices}
-              selectedSlotId={selectedSlotId}
-              getCurrentTime={getCurrentTime}
-              onSelectSlot={handleSelectSlot}
-              onPatchSlot={patchSlot}
-              onAddSlot={addSlot}
-              onDeleteSlot={deleteSlot}
-              onSeek={requestSeek}
-            />
           </div>
           <aside className="review-side">
             <RenderSide

@@ -259,6 +259,8 @@ def test_missing_asr_fails_visibly_and_can_recover(client, demo_video, monkeypat
 
     project = _project(client, pid)
     assert project["status"] == "failed"
+    assert not project["preflight"]["variants"]["clean"]["ready"]
+    assert client.post(f"/api/projects/{pid}/render", json={}).status_code == 422
     assert project["source_filename"] == "My Holiday Clip.mp4"
     assert project["source_path"] == "source.mp4"
     assert project["media"]["has_video"] is True and project["media"]["has_audio"] is True
@@ -723,6 +725,54 @@ def test_manual_slot_create_patch_delete(client, demo_video):
 
 
 # ---------------------------------------------------------------- end-to-end renders
+
+
+def test_studio_export_cleans_detected_audio_and_captions_and_copies_video(client, demo_video):
+    import wave
+
+    pid, _ = upload_project(client, demo_video, mode="clean")
+    project = _project(client, pid)
+    assert project["default_clean_action"] == "mute"
+    assert len(project["detections"]) == 4
+    first, second, _ = project["slots"]
+    for slot, patch in [
+        (first, {"clean_action": "keep", "action": "dub", "dub_text": ""}),
+        (second, {"clean_action": "substitute", "clean_text": "fucking"}),
+    ]:
+        response = client.patch(f"/api/projects/{pid}/slots/{slot['id']}", json=patch)
+        assert response.status_code == 200
+    assert not response.json()["preflight"]["variants"]["edited"]["ready"]
+    assert response.json()["preflight"]["variants"]["clean"]["ready"]
+
+    response = client.post(f"/api/projects/{pid}/render", json={})
+    assert response.status_code == 202, response.text
+    result = response.json()
+    assert wait_job(client, result["job"]["id"])["status"] == "done"
+    record = _project(client, pid)["renders"][0]
+    assert (record["variant"], record["quality"]) == ("clean", "final")
+    assert record["provider"] == "none"
+    root = config.PROJECTS_DIR / pid
+    video = root / record["outputs"]["video"]
+
+    def video_stream(path):
+        return ffmpeg.ffmpeg(["-i", str(path), "-map", "0:v:0", "-c:v", "copy", "-f", "h264", "-"]).stdout
+
+    assert video_stream(video) == video_stream(demo_video)
+    with wave.open(str(root / record["outputs"]["stem_original"]), "rb") as stem:
+        rate = stem.getframerate()
+        assert any(stem.readframes(rate // 2))
+        for detection in project["detections"]:
+            start = round(detection["start"] * rate)
+            stem.setpos(start)
+            audio = stem.readframes(round(detection["end"] * rate) - start)
+            assert audio and not any(audio)
+
+    preview = client.get(f"/api/projects/{pid}/captions").json()
+    for kind in ("srt", "vtt"):
+        download = client.get(f"/api/projects/{pid}/renders/{record['id']}/download/{kind}")
+        assert download.text.splitlines() == preview[kind].splitlines()
+        assert "This is unbelievable!" in download.text
+        assert all(d["text"] not in download.text for d in project["detections"])
 
 
 def test_end_to_end_renders_edited_clean_adult(client, demo_video, monkeypatch):

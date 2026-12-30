@@ -1,26 +1,4 @@
 import { currentLang } from './i18n';
-import type { CleanAction, SlotAction, Variant } from './types';
-
-export const SLOT_ACTIONS: SlotAction[] = ['keep', 'mute', 'bleep', 'substitute', 'dub', 'insert'];
-export const CLEAN_ACTIONS: CleanAction[] = ['keep', 'mute', 'bleep', 'substitute'];
-export const VARIANTS: Variant[] = ['edited', 'clean', 'adult'];
-
-export function actionGlyph(action: string): string {
-  switch (action) {
-    case 'mute':
-      return 'M';
-    case 'bleep':
-      return 'B';
-    case 'substitute':
-      return 'S';
-    case 'dub':
-      return 'D';
-    case 'insert':
-      return '+';
-    default:
-      return '';
-  }
-}
 
 export function fmtClock(seconds: number): string {
   const s = Math.max(0, seconds);

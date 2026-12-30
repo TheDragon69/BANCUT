@@ -63,8 +63,8 @@ class ApproveRequest(BaseModel):
 
 
 class RenderRequest(BaseModel):
-    variant: Literal["edited", "clean", "adult"] = "edited"
-    quality: Literal["draft", "final"] = "draft"
+    variant: Literal["edited", "clean", "adult"] = "clean"
+    quality: Literal["draft", "final"] = "final"
     container: Literal["auto", "mp4", "mov", "webm"] = "auto"
 
 

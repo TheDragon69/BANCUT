@@ -82,7 +82,7 @@ class JobManager:
             self._set(job_id, status="failed", error=str(exc), message="Analysis failed")
             project = db.get_project(project_id)
             if project:
-                project.status = "review" if project.slots else "failed"
+                project.status = "failed"
                 db.save_project(project)
 
     # ------------------------------------------------------------ render

@@ -112,9 +112,12 @@ def test_cue_without_words_uses_full_cue_replacement_for_bleep():
     slot.clean_action = "mute"
     assert captions.caption_cues(project, transcript, "clean") == []
 
-    # A keep leaves the cue untouched.
+    # A legacy keep or a flagged substitute must never leak the source text.
     slot.clean_action = "keep"
-    assert [c.text for c in captions.caption_cues(project, transcript, "clean")] == ["What the fuck is this"]
+    assert captions.caption_cues(project, transcript, "clean") == []
+    slot.clean_action = "substitute"
+    slot.clean_text = "another fucking line"
+    assert captions.caption_cues(project, transcript, "clean") == []
 
 
 def test_slot_spanning_multiple_words_replaces_once_and_keeps_surrounding_text():
@@ -147,7 +150,7 @@ def test_slot_with_dub_text_spanning_cue_boundary_only_replaces_owner_cue():
 def test_slot_is_caption_relevant_matrix():
     keep = make_slot("k", 1, 2, action="keep", clean_action="keep")
     assert captions.slot_is_caption_relevant(keep, "edited") is False
-    assert captions.slot_is_caption_relevant(keep, "clean") is False
+    assert captions.slot_is_caption_relevant(keep, "clean") is True
     assert captions.slot_is_caption_relevant(keep, "adult") is False
 
     insert_empty = make_slot("i", 1, 2, action="insert", clean_action="bleep", dub_text="   ")

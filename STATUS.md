@@ -8,9 +8,9 @@ The review UI supports English and Russian. The header switch saves the interfac
 
 The critical build order from `PLAN.md` is implemented end to end and covered by tests:
 
-**span-level replacement → fast caching/parallel TTS → timing fit → compliant clean/adult outputs.**
+**span-level replacement → fast caching/parallel TTS → timing fit → one clean studio export.**
 
-The project runs as a local single-node application: FastAPI backend + background job pool + SQLite state + React review UI served from `web/dist`. `python -m pytest -q` passes 99 tests; `scripts/smoke.py` passes all three variants end to end.
+The project runs as a local single-node application: FastAPI backend + background job pool + SQLite state + React review UI served from `web/dist`. `python -m pytest -q` runs the regression suite; `scripts/smoke.py` passes all three variants end to end.
 
 ## What is implemented
 
@@ -36,10 +36,11 @@ The project runs as a local single-node application: FastAPI backend + backgroun
 ### Phase 3 — Productization (local scope)
 
 - REST API (projects, slots, transcripts, waveform, preflight, approval, renders, downloads, captions preview, voices, consents, phrase bank, cache, health) with OpenAPI docs at `/docs`.
-- React + TypeScript review UI: upload, project list, source player + waveform timeline, slot editor with candidates and manual spans, preflight/render panel, render history + QC viewer + downloads, captions preview, transcript browser, project settings, voice/consent manager, health strip with cache stats.
+- React + TypeScript review UI: upload, project list, source player + waveform timeline, clickable time markers, one Preflight panel, final clean render history, Save As, QC viewer and downloads, captions preview, transcript browser, project settings, voice/consent manager, health strip with cache stats.
 - In-process background job manager with progress polling and per-project concurrency guard (409 on conflicting jobs).
 - Choosing a video starts transcription and analysis. Rendering needs no separate sign-off or distribution settings.
-- Platform policy profiles as variants: `edited`, `clean`, `adult` (original audio/video copied bit-for-bit).
+- The studio exports clean audio and captions at final quality. New studio projects mute detections. No watermark or markers are added to the copied video. Existing source graphics remain intact.
+- Existing API scripts can explicitly request edited, clean or original-stream output. Preflight isolates the checks for each request.
 - Voice catalog with availability probing, custom voices, consent records with signer/subject/scope/evidence/expiry validation, and render blocking without valid consent.
 - Prompt-injection/moderation-evasion features deliberately absent.
 
@@ -70,7 +71,7 @@ The project runs as a local single-node application: FastAPI backend + backgroun
 ## How to reproduce verification
 
 ```powershell
-python -m pytest -q              # 99 tests
+python -m pytest -q
 python scripts/smoke.py          # end-to-end API smoke: edited + clean + adult
 python scripts/benchmark.py --runs 3
 cd web; npm run build            # type-check + Vite production build

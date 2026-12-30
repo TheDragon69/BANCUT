@@ -1,19 +1,17 @@
-import { useI18n, actionLabel } from '../i18n';
+import { useI18n } from '../i18n';
 import { useMemo, useRef } from 'react';
-import type { Slot } from '../types';
-import { actionGlyph, fmtDuration, niceStep } from '../util';
+import type { Detection } from '../types';
+import { fmtDuration, niceStep } from '../util';
 
 interface Props {
   duration: number;
   waveform: number[];
-  slots: Slot[];
+  detections: Detection[];
   currentTime: number;
-  selectedSlotId: string | null;
   onSeek: (time: number) => void;
-  onSelectSlot: (slotId: string) => void;
 }
 
-export default function Timeline({ duration, waveform, slots, currentTime, selectedSlotId, onSeek, onSelectSlot }: Props) {
+export default function Timeline({ duration, waveform, detections, currentTime, onSeek }: Props) {
   const { t } = useI18n();
   const trackRef = useRef<HTMLDivElement>(null);
   const safeDuration = Math.max(0.1, duration);
@@ -68,27 +66,21 @@ export default function Timeline({ duration, waveform, slots, currentTime, selec
           ))}
         </div>
         <div className="slot-layer">
-          {slots.map((slot) => {
-            const left = (slot.start / safeDuration) * 100;
-            const width = Math.max(0.7, ((slot.end - slot.start) / safeDuration) * 100);
-            const active = slot.action !== 'keep';
-            const selected = slot.id === selectedSlotId;
+          {detections.map(({ id, start, end }) => {
+            const label = t('timeline.marker', { start: start.toFixed(2), end: end.toFixed(2) });
             return (
               <button
-                key={slot.id}
+                key={id}
                 type="button"
-                className={`slot-marker action-${slot.action} ${active ? 'is-active' : 'is-keep'} ${selected ? 'is-selected' : ''}`}
-                style={{ left: `${left}%`, width: `${width}%` }}
-                title={t('timeline.slotTitle', { text: slot.text || slot.id, action: actionLabel(t, slot.action), start: slot.start.toFixed(2), end: slot.end.toFixed(2) })}
-                aria-label={t('timeline.slotAria', { text: slot.text || slot.id, action: actionLabel(t, slot.action) })}
+                className="slot-marker"
+                style={{ left: `${(start / safeDuration) * 100}%`, width: `${((end - start) / safeDuration) * 100}%` }}
+                title={label}
+                aria-label={label}
                 onClick={(event) => {
                   event.stopPropagation();
-                  onSelectSlot(slot.id);
-                  onSeek(slot.start);
+                  onSeek(start);
                 }}
-              >
-                {actionGlyph(slot.action)}
-              </button>
+              />
             );
           })}
         </div>

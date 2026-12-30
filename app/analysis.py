@@ -127,7 +127,7 @@ def analyze_project(project_id: str, progress_cb=None) -> dict:
     if not words:
         warnings.append("No speech detected in the video.")
     elif not detections:
-        warnings.append("No RU/EN profanity matched the lexicon in this transcript. Add manual spans if needed.")
+        warnings.append("No RU/EN profanity matched the lexicon in this transcript.")
     timings["detect_ms"] = round((time.time() - t0) * 1000, 1)
 
     # 5. slot planning with user-decision preservation

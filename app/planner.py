@@ -6,7 +6,7 @@ import hashlib
 import json
 from functools import lru_cache
 
-from . import cache, config
+from . import cache, config, profanity
 from .models import Cue, Detection, PhraseCandidate, Project, Slot, Word
 from .textutil import attach_punctuation, estimate_syllables, syllables_per_second, tidy_caption
 
@@ -193,6 +193,12 @@ def effective_action(slot: Slot, variant: str) -> str:
     if variant == "clean":
         if slot.manual:
             return "keep"
+        # Legacy projects may keep a detection or supply an unsafe replacement.
+        # Both the audio mixer and caption writer must suppress the original.
+        if slot.clean_action == "keep" or (
+            slot.clean_action == "substitute" and profanity.scan_text(slot.clean_text)
+        ):
+            return "mute"
         return slot.clean_action
     if variant == "edited":
         return slot.action

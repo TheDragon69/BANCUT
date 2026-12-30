@@ -2,21 +2,19 @@
 
 The local studio uses React and Vite in `web/src`. The header switches between English and Russian through `i18n.tsx`, independently of the project’s speech language. FastAPI in `app/main.py` serves the built UI and queues analysis and render jobs. See [README.md](README.md) for setup and the source map, and [STATUS.md](STATUS.md) for implementation progress.
 
-## Fast, Natural RU/EN Profanity-Aware Video Dubbing
+## Automatic RU/EN speech cleanup
 
-I’m treating this as a **profanity-aware dubbing/ADR application**: ingest a video in any common format, detect or insert Russian/English profanity at chosen moments, synthesize it in a matching or licensed voice, fit it to the original timing, and render a finished video.
-
-I can’t help design output to evade social-media moderation systems. The plan treats “passing filters” as **compliant distribution**: age-gated adult masters where the platform allows them, plus clean/bleeped/substituted variants for broad feeds. Clear profanity and classifier evasion are opposing goals anyway; obfuscation is fragile and can get accounts or content restricted.
+The studio produces one final video with detected Russian and English profanity removed from the soundtrack and captions. It copies the original video stream without drawing a watermark, timeline markers or other overlays. A mark already present in the source picture stays in the copied stream.
 
 ## 1. Product scope
 
-Build three modes around one pipeline:
+- **Import and analyze.** Selecting a video starts transcription and detection. The transcript remains available for corrections.
+- **Navigate.** Click a time marker to hear the source at a detection. The timeline shows locations only. There is no list of words, explanations or per-span decisions below it.
+- **Clean automatically.** New studio projects mute detected speech and omit those words from captions. Project settings also support a bleep or clean replacement. A saved keep instruction or flagged replacement falls back to mute.
+- **Check and render.** One Preflight panel covers the clean export. Render uses final quality and offers automatic, MP4, MOV or WebM packaging. No separate sign-off is required.
+- **Save.** Choose **Save video as…** on a completed render to select a filename and folder. Captions, audio files and QC reports are available separately.
 
-- **Detect and annotate:** find existing RU/EN profanity, mark speaker, timestamp, severity, and confidence.
-- **Dub or insert:** replace or add a selected phrase at a selected moment.
-- **Clean version:** mute, bleep, substitute, or remove target words and captions automatically.
-
-Outputs: MP4/MOV/WebM with the original video stream copied, separate audio stems, SRT/VTT captions, and a QC report. Video uploads start transcription automatically. Rendering needs no separate sign-off. Voice matching for real people should require a consent record.
+The existing API retains explicit editing and original-stream requests for compatibility with scripts. The studio always requests clean output. Voice matching for real people requires a consent record.
 
 ## 2. Recommended stack
 
@@ -73,14 +71,9 @@ The main quality risk is not synthesis quality alone; it is **context, timing, a
 - **Keep the target word intelligible:** avoid heavy noise reduction or aggressive compression that smears consonant transients. Keep music ducking minimal during the word and preserve headroom. Loudness should match dialogue, typically around −16 to −14 LUFS integrated for social video, with true peaks below −1 dBTP.
 - **Automated QC plus human listening:** re-align the synthesized span to confirm timing, run back-ASR to confirm the target word is recognized, check loudness/peaks and obvious clicks or pitch jumps, and score naturalness and speaker similarity. A small native-speaker listening panel is more valuable than another automated metric.
 
-## 5. Moderation-compliant distribution
+## 5. Preflight and delivery
 
-Implement platform **policy profiles** rather than evasion features:
-
-- **Adult master:** original/uncut audio, correct content labels and warnings, age restriction where the platform supports it.
-- **Clean cut:** automatic mute, bleep, substitution, and cleaned captions for broad feeds.
-- **Preflight:** check titles, thumbnails, captions, metadata, and rights before publishing.
-- **No obfuscation features:** altered spellings, homoglyphs, mangled pronunciation, and similar tricks are unreliable and conflict with platform rules.
+Preflight checks the title, description, tags, analysis coverage, audio timing, captions and any speech synthesis dependencies. Only checks relevant to the clean export affect its readiness. Automatic detection depends on the accuracy of the transcription, timing and lexicon. Review the source transcript when accuracy matters.
 
 ## 6. Delivery roadmap
 
@@ -94,10 +87,10 @@ Implement platform **policy profiles** rather than evasion features:
 
 ## 7. Main risks and decisions
 
-- **ASR and detection errors:** noisy speech and overlapping speakers cause bad timestamps and false positives. Keep confidence thresholds and a correction UI.
+- **ASR and detection errors:** noisy speech and overlapping speakers cause bad timestamps and false positives. Keep confidence thresholds and support corrected transcripts.
 - **TTS refusals or mispronunciation:** validate the provider’s content policy and Russian/English pronunciation before committing; keep a self-hosted fallback if terms and quality allow.
 - **Voice rights:** voice cloning and impersonation need explicit consent, provenance, and retention controls. Default to licensed synthetic voices.
 - **Rights and privacy:** only process videos the user is authorized to modify; avoid retaining source media longer than needed.
-- **Moderation outcomes cannot be guaranteed:** automated systems change frequently. The reliable path is accurate labels, age-gating where allowed, and clean variants for broad distribution.
+- **Moderation outcomes cannot be guaranteed:** automated systems change frequently. The reliable path is accurate labels, age-gating where allowed, and clean audio and captions for broad distribution.
 
-The critical build order is: **span-level replacement → fast caching/parallel TTS → timing fit and voice matching → compliant clean/adult outputs**. That sequence delivers most of the speed and perceived quality before adding more models or providers.
+The critical build order is: **span-level replacement → fast caching/parallel TTS → timing fit and voice matching → one clean studio export**. That sequence delivers most of the speed and perceived quality before adding more models or providers.
