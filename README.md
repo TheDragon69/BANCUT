@@ -12,9 +12,8 @@ You get one video and separate SRT and WebVTT subtitles. FFmpeg copies the pictu
 |---|---|---|
 | Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Windows-x64.zip) |
 | Linux | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/bancut_0.1.1_all.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Linux.zip) |
-| macOS | [PKG](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-macOS.pkg) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-macOS.zip) |
 
-**First launch requires internet access.** The launcher sets up Python and its dependencies. The first transcription downloads the speech model. Windows and macOS installers are unsigned, and the Mac package is not notarized. Your operating system may warn you or block installation. Intel Mac compatibility is unverified.
+**First launch requires internet access.** The launcher sets up Python and its dependencies. The first transcription downloads the speech model. The Windows installer is unsigned. Your operating system may warn you or block installation.
 
 ### Windows
 
@@ -30,10 +29,6 @@ bancut
 ```
 
 For the tar.gz or ZIP, install Bash, curl, unzip, CA certificates, libgomp, X11 libraries and FFmpeg 6+ with ffprobe. Extract the archive and open a terminal in its `BANCUT` folder. Run `sh install.sh`, then `~/.local/bin/bancut`. To launch directly from that folder, use `bash BANCUT.command`.
-
-### macOS
-
-Install FFmpeg 6+ with ffprobe, for example with `brew install ffmpeg` if you use Homebrew. Run the PKG and open `/Applications/BANCUT/BANCUT.command`. For the ZIP, extract it and open `BANCUT.command` inside the folder.
 
 ### Start and stop the studio
 
@@ -64,7 +59,7 @@ For six hours with gradual mute, allow space for the project copy plus about 9 G
 ## Files and privacy
 
 - The studio saves the video in your chosen folder. Deleting the project leaves that export intact. Back up any captions, audio and quality reports you need before deleting a project.
-- Default project data lives in `data/` for Windows and source checkouts, `~/.local/share/bancut/data` for Linux packages (unless `XDG_DATA_HOME` is set), and `~/Library/Application Support/BANCUT/data` for Mac packages. Set `BANCUT_DATA_DIR` before launch to change it.
+- Default project data lives in `data/` for Windows and source checkouts and in `~/.local/share/bancut/data` for Linux packages (unless `XDG_DATA_HOME` is set). Set `BANCUT_DATA_DIR` before launch to change it.
 - Speech recognition runs locally. Edge voices send replacement text to an online service. Automatic voice selection can use Edge. Windows SAPI voices work locally when installed. The placeholder produces test tones. Voices marked as requiring consent need a valid record.
 - Use media you have permission to edit. Keep the studio on localhost. It has no user authentication.
 
