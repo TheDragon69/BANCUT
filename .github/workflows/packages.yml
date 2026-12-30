@@ -33,8 +33,13 @@ jobs:
           $p = Start-Process $exe.FullName -ArgumentList '/VERYSILENT','/NORESTART' -PassThru -Wait
           if ($p.ExitCode) { throw 'Installer failed' }
           Set-Location "$env:LOCALAPPDATA\Programs\BANCUT"
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-windows.ps1 -SetupOnly
-          if ($LASTEXITCODE) { throw 'Setup failed' }
+          # The external FFmpeg host can return a temporary 503.
+          foreach ($attempt in 1..3) {
+            powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-windows.ps1 -SetupOnly
+            if (!$LASTEXITCODE) { break }
+            if ($attempt -eq 3) { throw 'Setup failed' }
+            Start-Sleep -Seconds (10 * $attempt)
+          }
           .\.bancut\venv\Scripts\python.exe -c "import tkinter, faster_whisper, app.main"
       - if: runner.os != 'Windows'
         run: |
