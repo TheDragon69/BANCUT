@@ -108,9 +108,12 @@ export const api = {
   getWaveform: (id: string) => request<number[]>(`/api/projects/${id}/waveform`),
 
   startRender: (projectId: string, container: Container | 'auto') =>
-    request<{ job: Job; render: RenderRecord }>(
+    request<{ job: Job; render: RenderRecord } | undefined>(
       `/api/projects/${projectId}/render`,
-      json('POST', { variant: 'clean', quality: 'final', container }),
+      json('POST', {
+        variant: 'clean', quality: 'final', container,
+        choose_destination: true, ui_language: currentLang(),
+      }),
     ),
   getJob: (jobId: string) => request<Job>(`/api/jobs/${jobId}`),
   listJobs: (projectId: string) => request<Job[]>(`/api/projects/${projectId}/jobs`),

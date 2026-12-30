@@ -136,6 +136,12 @@ function RenderRow({ project, render, defaultOpen }: { project: Project; render:
           <div className="progress-fill" style={{ width: `${Math.round(render.progress * 100)}%` }} />
         </div>
       )}
+      {render.export_filename && render.status !== 'failed' && (
+        <div className="render-message export-filename">
+          {render.status === 'done' && <span className="text-pass">{t('render.saved')} · </span>}
+          {render.export_filename}
+        </div>
+      )}
       {render.status === 'running' && <div className="render-message">{localizeMessage(t, render.message)}</div>}
       {render.status === 'failed' && <div className="inline-error">{render.error ?? render.message ?? t('render.failedDefault')}</div>}
       {open && (
@@ -200,9 +206,10 @@ export default function RenderPanel({ project, activeJob, onRender }: RenderProp
           </select>
         </label>
         <button type="button" className="btn primary" disabled={busy || !project.preflight.variants.clean.ready} onClick={submit}>
-          {submitting ? t('common.starting') : project.status === 'rendering' ? t('render.jobRunning') : t('render.renderButton')}
+          {submitting ? t('render.choosing') : project.status === 'rendering' ? t('render.jobRunning') : t('render.renderButton')}
         </button>
       </div>
+      <p className="hint">{t('render.chooseHint')}</p>
       {renders.length > 0 && (
         <div className="renders-list">
           {renders.map((r) => (

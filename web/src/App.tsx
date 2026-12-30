@@ -270,7 +270,9 @@ function ProjectView({
             if (j.status === 'failed') {
               notify('error', [localizeMessage(t, j.error) || localizeMessage(t, j.message) || t('project.jobFailed')]);
             } else {
-              notify('success', [localizeMessage(t, j.message) || (j.type === 'render' ? t('project.renderComplete') : t('project.analysisComplete'))]);
+              notify('success', [j.type === 'render'
+                ? t('render.saved')
+                : localizeMessage(t, j.message) || t('project.analysisComplete')]);
             }
           } else {
             setJob(j);
@@ -320,6 +322,7 @@ function ProjectView({
     async (container: Container | 'auto'): Promise<boolean> => {
       try {
         const res = await api.startRender(projectId, container);
+        if (!res) return false; // Cancelled the native Save As dialog.
         requestSeq.current += 1;
         setJob(res.job);
         setProject((cur) =>
@@ -333,11 +336,11 @@ function ProjectView({
         );
         return true;
       } catch (err) {
-        notify('error', errorLines(err));
+        notify('error', errorLines(err).map((line) => localizeMessage(t, line)));
         return false;
       }
     },
-    [notify, projectId],
+    [notify, projectId, t],
   );
 
   const reanalyze = useCallback(async () => {

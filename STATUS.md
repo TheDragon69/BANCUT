@@ -36,10 +36,10 @@ The project runs as a local single-node application: FastAPI backend + backgroun
 ### Phase 3 — Productization (local scope)
 
 - REST API (projects, slots, transcripts, waveform, preflight, approval, renders, downloads, captions preview, voices, consents, phrase bank, cache, health) with OpenAPI docs at `/docs`.
-- React + TypeScript review UI: upload, project list, source player + waveform timeline, clickable time markers, one Preflight panel, final clean render history, Save As, QC viewer and downloads, captions preview, transcript browser, project settings, voice/consent manager, health strip with cache stats.
+- React + TypeScript review UI: upload, project list, source player + waveform timeline, clickable time markers, one Preflight panel, native Save As before rendering, final render history, QC viewer and downloads, captions preview, transcript browser, project settings, voice/consent manager, health strip with cache stats.
 - In-process background job manager with progress polling and per-project concurrency guard (409 on conflicting jobs).
 - Choosing a video starts transcription and analysis. Rendering needs no separate sign-off or distribution settings.
-- The studio exports clean audio and captions at final quality. New studio projects mute detections. No watermark or markers are added to the copied video. Existing source graphics remain intact.
+- The studio renders directly in the folder selected before the job starts. New studio projects fade each detected word to a silent middle and leave its edges faintly audible. Captions omit detected words. No watermark or markers are added to the copied video. Existing source graphics remain intact.
 - Existing API scripts can explicitly request edited, clean or original-stream output. Preflight isolates the checks for each request.
 - Voice catalog with availability probing, custom voices, consent records with signer/subject/scope/evidence/expiry validation, and render blocking without valid consent.
 - Prompt-injection/moderation-evasion features deliberately absent.

@@ -5,18 +5,20 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
 import sys
 import uuid
 from datetime import date, datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from fastapi import Body, FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, asr, cache, config, db, ffmpeg, jobs, planner, preflight, profanity, render
-from . import tts as tts_mod
+from . import destination, tts as tts_mod
 from .models import (
     Consent,
     Container,
@@ -538,7 +540,7 @@ def approve_plan(project_id: str, req: ApproveRequest) -> dict:
 
 
 @app.post("/api/projects/{project_id}/render", status_code=202)
-def start_render(project_id: str, req: RenderRequest) -> dict:
+def start_render(project_id: str, req: RenderRequest, request: Request):
     project = _get_project(project_id)
     if not project.media:
         raise HTTPException(status_code=422, detail="Project media is missing.")
@@ -555,7 +557,31 @@ def start_render(project_id: str, req: RenderRequest) -> dict:
         container = render.resolve_container(project, req.container)
     except render.RenderError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    job, record = jobs.manager.submit_render(project.id, req.variant, req.quality, container)
+    target = None
+    if req.choose_destination:
+        local = {"localhost", "127.0.0.1", "::1"}
+        origin = request.headers.get("origin")
+        if (not request.client or request.client.host not in local or request.url.hostname not in local
+                or (origin and urlsplit(origin).hostname not in local)):
+            raise HTTPException(status_code=403, detail="Open BANCUT on localhost to choose a destination.")
+        if req.variant != "clean" or req.quality != "final":
+            raise HTTPException(status_code=422, detail="The save dialog is for final clean videos.")
+        try:
+            path = destination.choose_video(project.title, container, req.ui_language)
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            raise HTTPException(status_code=503, detail="Could not open the local Save As dialog.") from exc
+        if path is None:
+            return Response(status_code=204)
+        try:
+            target = destination.Destination.selected(path, container, config.PROJECTS_DIR)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        # The picker can stay open while another tab edits or reanalyses the project.
+        current = _get_project(project.id)
+        if jobs.manager.active_for_project(project.id) or current != project:
+            raise HTTPException(status_code=409, detail="The project changed. Refresh before rendering.")
+    job, record = jobs.manager.submit_render(project.id, req.variant, req.quality, container, target)
     return {"job": job.model_dump(), "render": record.model_dump()}
 
 

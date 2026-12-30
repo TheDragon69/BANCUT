@@ -169,6 +169,7 @@ export interface RenderRecord {
   error: string | null;
   provider: string | null;
   plan_hash: string | null;
+  export_filename: string | null;
   outputs: RenderOutputs;
   qc: QCReport | null;
   created_at: string;

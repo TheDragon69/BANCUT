@@ -730,6 +730,8 @@ def test_manual_slot_create_patch_delete(client, demo_video):
 def test_studio_export_cleans_detected_audio_and_captions_and_copies_video(client, demo_video):
     import wave
 
+    import numpy as np
+
     pid, _ = upload_project(client, demo_video, mode="clean")
     project = _project(client, pid)
     assert project["default_clean_action"] == "mute"
@@ -760,12 +762,19 @@ def test_studio_export_cleans_detected_audio_and_captions_and_copies_video(clien
     assert video_stream(video) == video_stream(demo_video)
     with wave.open(str(root / record["outputs"]["stem_original"]), "rb") as stem:
         rate = stem.getframerate()
-        assert any(stem.readframes(rate // 2))
+        samples = np.frombuffer(stem.readframes(stem.getnframes()), dtype="<i2").reshape(-1, stem.getnchannels())
+        reference = np.max(np.abs(samples[:rate // 2]))
+        assert reference > 0
         for detection in project["detections"]:
             start = round(detection["start"] * rate)
-            stem.setpos(start)
-            audio = stem.readframes(round(detection["end"] * rate) - start)
-            assert audio and not any(audio)
+            end = round(detection["end"] * rate)
+            word = samples[start:end]
+            # The two adjacent words in the second cue must each have two
+            # quiet, audible edges and a fully silent centre.
+            assert not word[len(word) // 3:2 * len(word) // 3].any()
+            for edge in (word, word[::-1]):
+                peaks = [np.max(np.abs(edge[i:i + 960])) / reference for i in (0, 1440, 2880)]
+                assert 0.50 > peaks[0] > peaks[1] > peaks[2] > 0.04
 
     preview = client.get(f"/api/projects/{pid}/captions").json()
     for kind in ("srt", "vtt"):
@@ -773,6 +782,15 @@ def test_studio_export_cleans_detected_audio_and_captions_and_copies_video(clien
         assert download.text.splitlines() == preview[kind].splitlines()
         assert "This is unbelievable!" in download.text
         assert all(d["text"] not in download.text for d in project["detections"])
+
+
+def test_many_adjacent_words_render_with_a_large_filter_graph(client, demo_video):
+    transcript = "1\n00:00:00,100 --> 00:00:07,900\n" + " ".join(["shit"] * 220) + "\n"
+    pid, _ = upload_project(client, demo_video, transcript, mode="clean")
+    assert len(_project(client, pid)["detections"]) == 220
+    result = _render(client, pid, "clean")
+    assert result["status"] == "done"
+    assert result["outputs"]["video"]
 
 
 def test_end_to_end_renders_edited_clean_adult(client, demo_video, monkeypatch):

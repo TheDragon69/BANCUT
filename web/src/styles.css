@@ -1226,6 +1226,10 @@ input[type='checkbox'] {
   align-items: center;
 }
 
+.export-filename {
+  overflow-wrap: anywhere;
+}
+
 .render-details summary {
   margin: 10px 0;
   cursor: pointer;
