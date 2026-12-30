@@ -1,0 +1,2 @@
+packaging/*.sh text eol=lf
+packaging/*.command text eol=lf

@@ -1,0 +1,79 @@
+name: Build BANCUT packages
+on:
+  push:
+    branches: [release/v0.1.1]
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: bash
+        run: |
+          mkdir -p BANCUT/web BANCUT/scripts out
+          cp -R app requirements.txt README.md README.ru.md MASTER.md BANCUT/
+          cp -R web/dist BANCUT/web/
+          cp scripts/{__init__,launch}.py BANCUT/scripts/
+      - if: runner.os == 'Windows'
+        run: |
+          Copy-Item BANCUT.bat BANCUT/
+          Copy-Item scripts/start-windows.ps1 BANCUT/scripts/
+          Compress-Archive BANCUT out/BANCUT-0.1.1-Windows-x64.zip
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging/setup.iss
+          if ($LASTEXITCODE) { throw 'Compiler failed' }
+          $exe = Get-ChildItem out/*.exe
+          $p = Start-Process $exe.FullName -ArgumentList '/VERYSILENT','/NORESTART' -PassThru -Wait
+          if ($p.ExitCode) { throw 'Installer failed' }
+          Set-Location "$env:LOCALAPPDATA\Programs\BANCUT"
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-windows.ps1 -SetupOnly
+          if ($LASTEXITCODE) { throw 'Setup failed' }
+          .\.bancut\venv\Scripts\python.exe -c "import tkinter, faster_whisper, app.main"
+      - if: runner.os != 'Windows'
+        run: |
+          cp packaging/BANCUT.command BANCUT/
+          chmod 755 BANCUT/BANCUT.command
+          bash -n BANCUT/BANCUT.command
+      - if: runner.os == 'Linux'
+        run: |
+          cp packaging/install.sh BANCUT/
+          chmod 755 BANCUT/install.sh
+          zip -qr out/BANCUT-0.1.1-Linux.zip BANCUT
+          tar czf out/BANCUT-0.1.1-Linux.tar.gz BANCUT
+          mkdir -p deb/DEBIAN deb/opt deb/usr/bin
+          cp -R BANCUT deb/opt/
+          printf '%s\n' '#!/bin/sh' 'exec /opt/BANCUT/BANCUT.command "$@"' > deb/usr/bin/bancut
+          chmod 755 deb/usr/bin/bancut
+          cat > deb/DEBIAN/control <<'EOF'
+          Package: bancut
+          Version: 0.1.1
+          Architecture: all
+          Maintainer: BANCUT <TheDragon69@users.noreply.github.com>
+          Depends: bash, curl, unzip, ca-certificates, ffmpeg (>= 6), libgomp1, libx11-6
+          Description: Local Russian and English video speech cleanup studio
+          EOF
+          dpkg-deb --root-owner-group -b deb out/bancut_0.1.1_all.deb
+          sudo apt-get update -qq
+          sudo apt-get install -y ./out/*.deb
+          bancut --setup-only
+          ./BANCUT/install.sh
+          ~/.local/bin/bancut --setup-only
+      - if: runner.os == 'macOS'
+        run: |
+          zip -qr out/BANCUT-0.1.1-macOS.zip BANCUT
+          pkgbuild --root BANCUT --identifier com.github.thedragon69.bancut --version 0.1.1 --install-location /Applications/BANCUT out/BANCUT-0.1.1-macOS.pkg
+          sudo installer -pkg out/*.pkg -target /
+          command -v ffmpeg || brew install ffmpeg
+          /Applications/BANCUT/BANCUT.command --setup-only
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BANCUT-${{ runner.os }}
+          path: out/*
+          if-no-files-found: error
