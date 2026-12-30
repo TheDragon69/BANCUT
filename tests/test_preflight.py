@@ -7,7 +7,7 @@ import json
 from app import config, db, planner, preflight
 from app import tts as tts_mod
 from app.models import Consent
-from helpers import approve, make_project, make_slot
+from helpers import approve, make_detection, make_project, make_slot
 
 
 def _write_transcript(project_id: str) -> None:
@@ -31,8 +31,8 @@ def _ready_project(slots=None, **overrides):
     return approve(project)
 
 
-def _items(report) -> dict:
-    return {item.id: item for item in report.items}
+def _items(report, variant=None) -> dict:
+    return {item.id: item for item in report.items if not variant or variant in item.variants}
 
 
 def test_ready_project_passes_every_check():
@@ -113,63 +113,39 @@ def test_metadata_scan_blocks_nothing_but_warns_edited_and_clean_only():
     assert report.variants["adult"]["status"] == "warn"
 
 
-def test_clean_plan_warns_on_kept_non_manual_slots_only():
-    project = _ready_project(
-        slots=[
-            make_slot("s1", 1.0, 2.0, action="keep", clean_action="keep"),
-            make_slot("m1", 3.0, 4.0, action="keep", clean_action="keep", manual=True),
-        ]
-    )
+def test_clean_plan_mutes_kept_detections_and_ignores_manual_inserts():
+    project = _ready_project([
+        make_slot("s1", 1, 2, clean_action="keep"),
+        make_slot("m1", 3, 4, clean_action="keep", manual=True),
+    ])
+    assert [planner.effective_action(s, "clean") for s in project.slots] == ["mute", "keep"]
+    assert preflight.run_preflight(project).variants["clean"]["status"] == "pass"
+
+
+def test_uncovered_detection_blocks_clean_render():
+    project = _ready_project(slots=[], detections=[make_detection("shit", 1, 2)])
     report = preflight.run_preflight(project)
-    clean_plan = _items(report)["clean_plan"]
-    assert clean_plan.status == "warn"
-    assert "1 span(s)" in clean_plan.detail
-    assert report.variants["clean"]["status"] == "warn"
-    assert report.variants["clean"]["ready"] is True
-    assert report.variants["edited"]["status"] == "pass"
+    assert _items(report)["clean_plan"].status == "fail"
+    assert not report.variants["clean"]["ready"]
 
-    project.slots[0].clean_action = "bleep"
-    approve(project)
+
+def test_overlaps_block_only_the_affected_render():
+    project = _ready_project([
+        make_slot("a", 1, 2, action="mute", clean_action="bleep"),
+        make_slot("b", 1.5, 2.5, action="keep", clean_action="mute"),
+    ])
     report = preflight.run_preflight(project)
-    clean_plan = _items(report)["clean_plan"]
-    assert clean_plan.status == "pass"
-    assert report.variants["clean"]["status"] == "pass"
+    assert _items(report, "clean")["timing"].status == "fail"
+    assert not report.variants["clean"]["ready"]
+    assert report.variants["edited"]["ready"]
+    assert report.variants["adult"]["ready"]
 
-
-def test_overlapping_edited_spans_fail_timing_and_block_render():
-    slots = [
-        make_slot("a", 1.0, 2.0, action="substitute", clean_text="hello", clean_action="bleep"),
-        make_slot("b", 1.5, 2.5, action="keep", clean_action="substitute", clean_text="world"),
-    ]
-    project = _ready_project(slots=slots)
-    assert planner.variant_overlaps(project, "edited") == []
-    assert planner.variant_overlaps(project, "clean") == [("a", "b")]
-
+    project.slots[1].manual = True
+    project.slots[1].action = "mute"
     report = preflight.run_preflight(project)
-    timing = _items(report)["timing"]
-    assert timing.status == "fail"
-    assert "clean variant: slots a and b overlap" in timing.detail
-    assert "edited variant" not in timing.detail
-    assert report.variants["clean"]["ready"] is False
-    assert report.variants["edited"]["ready"] is False
-    assert report.variants["adult"]["ready"] is True
-
-    # Remove the clean-variant overlap, then create an edited-variant one.
-    project.slots[1].clean_action = "keep"
-    approve(project)
-    report = preflight.run_preflight(project)
-    assert _items(report)["timing"].status == "pass"
-    assert report.variants["edited"]["ready"] is True
-    assert report.variants["clean"]["ready"] is True
-
-    project.slots[1].action = "substitute"
-    approve(project)
-    report = preflight.run_preflight(project)
-    timing = _items(report)["timing"]
-    assert timing.status == "fail"
-    assert "edited variant: slots a and b overlap" in timing.detail
-    assert "clean variant" not in timing.detail
-    assert report.variants["edited"]["ready"] is False
+    assert _items(report, "edited")["timing"].status == "fail"
+    assert not report.variants["edited"]["ready"]
+    assert report.variants["clean"]["ready"]
 
 
 def _custom_voice(provider_voice: str = "sapi:Microsoft Zira Desktop"):
@@ -199,35 +175,37 @@ def test_consent_preflight_tracks_missing_valid_expired_and_unknown_voices(monke
 
     # No consent record -> fail.
     report = preflight.run_preflight(project)
-    consent = _items(report)["consent"]
+    consent = _items(report, "edited")["consent"]
     assert consent.status == "fail"
     assert "has no valid consent record" in consent.detail
     assert report.variants["edited"]["ready"] is False
     assert report.variants["adult"]["ready"] is True
 
+    assert report.variants["clean"]["ready"]
+
     # Expired consent -> fail.
     expired = db.save_consent(_consent(voice.id, id="c_expired", expires_at="2020-01-01"))
-    consent = _items(preflight.run_preflight(project))["consent"]
+    consent = _items(preflight.run_preflight(project), "edited")["consent"]
     assert consent.status == "fail" and "has no valid consent record" in consent.detail
 
     # Future-dated consent -> fail.
     db.delete_consent(expired.id)
     future = db.save_consent(_consent(voice.id, id="c_future", signed_at="2999-01-01"))
-    consent = _items(preflight.run_preflight(project))["consent"]
+    consent = _items(preflight.run_preflight(project), "edited")["consent"]
     assert consent.status == "fail"
 
     # Valid consent -> pass.
     db.delete_consent(future.id)
     valid = db.save_consent(_consent(voice.id, id="c_valid"))
     report = preflight.run_preflight(project)
-    consent = _items(report)["consent"]
+    consent = _items(report, "edited")["consent"]
     assert consent.status == "pass"
     assert report.variants["edited"]["ready"] is True
 
     # Unknown voice -> fail.
     db.delete_consent(valid.id)
     project.slots[0].voice_id = "custom:missing"
-    consent = _items(preflight.run_preflight(project))["consent"]
+    consent = _items(preflight.run_preflight(project), "edited")["consent"]
     assert consent.status == "fail"
     assert "'custom:missing' not found" in consent.detail
 
@@ -235,7 +213,7 @@ def test_consent_preflight_tracks_missing_valid_expired_and_unknown_voices(monke
     missing = _custom_voice("sapi:Microsoft Nobody")
     db.save_consent(_consent(missing.id, id="c_missing"))
     project.slots[0].voice_id = missing.id
-    consent = _items(preflight.run_preflight(project))["consent"]
+    consent = _items(preflight.run_preflight(project), "edited")["consent"]
     assert consent.status == "fail"
     assert "is not available on this machine" in consent.detail
 
@@ -250,7 +228,7 @@ def test_consent_check_covers_clean_variant_and_skips_keep_slots(monkeypatch):
         clean_text="hello", voice_id=voice.id,
     )
     project = _ready_project(slots=[slot])
-    consent = _items(preflight.run_preflight(project))["consent"]
+    consent = _items(preflight.run_preflight(project), "clean")["consent"]
     assert consent.status == "fail"
     assert "has no valid consent record" in consent.detail
 
@@ -258,7 +236,7 @@ def test_consent_check_covers_clean_variant_and_skips_keep_slots(monkeypatch):
     slot.action = "keep"
     slot.clean_action = "mute"
     project = _ready_project(slots=[slot])
-    assert _items(preflight.run_preflight(project))["consent"].status == "pass"
+    assert _items(preflight.run_preflight(project), "clean")["consent"].status == "pass"
 
 
 def test_tts_provider_preflight_status(monkeypatch):
@@ -267,34 +245,35 @@ def test_tts_provider_preflight_status(monkeypatch):
     slot = make_slot("s1", 1.0, 2.0, action="dub", clean_action="bleep", dub_text="hello")
 
     project = _ready_project(slots=[slot])
-    item = _items(preflight.run_preflight(project))["tts_provider"]
+    item = _items(preflight.run_preflight(project), "edited")["tts_provider"]
     assert item.status == "warn"
     assert "placeholder tone voice" in item.detail
 
     project.tts_provider = "sapi"
-    item = _items(preflight.run_preflight(project))["tts_provider"]
+    item = _items(preflight.run_preflight(project), "edited")["tts_provider"]
     assert item.status == "fail"
     assert "no Windows speech voices" in item.detail
+    assert preflight.run_preflight(project).variants["clean"]["ready"]
 
     project.tts_provider = "edge"
-    item = _items(preflight.run_preflight(project))["tts_provider"]
+    item = _items(preflight.run_preflight(project), "edited")["tts_provider"]
     assert item.status == "fail"
     assert "edge-tts" in item.detail
 
     monkeypatch.setattr(tts_mod, "sapi_installed_voices", lambda refresh=False: ["Microsoft Zira Desktop"])
     project.tts_provider = "auto"
-    item = _items(preflight.run_preflight(project))["tts_provider"]
+    item = _items(preflight.run_preflight(project), "edited")["tts_provider"]
     assert item.status == "pass" and "Provider 'sapi' is available" in item.detail
 
     monkeypatch.setattr(tts_mod, "edge_importable", lambda: True)
     project.tts_provider = "edge"
-    item = _items(preflight.run_preflight(project))["tts_provider"]
+    item = _items(preflight.run_preflight(project), "edited")["tts_provider"]
     assert item.status == "pass" and "Provider 'edge' is available" in item.detail
 
     # No synthesis required anywhere -> pass regardless of provider setup.
     monkeypatch.setattr(tts_mod, "sapi_installed_voices", lambda refresh=False: [])
     monkeypatch.setattr(tts_mod, "edge_importable", lambda: False)
     no_tts = _ready_project(slots=[make_slot("s1", 1.0, 2.0, action="keep", clean_action="mute")], tts_provider="sapi")
-    item = _items(preflight.run_preflight(no_tts))["tts_provider"]
+    item = _items(preflight.run_preflight(no_tts), "edited")["tts_provider"]
     assert item.status == "pass"
     assert "No synthesized speech required" in item.detail

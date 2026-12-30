@@ -14,9 +14,8 @@ export default function ProjectSettings({ project, onSave, onDelete }: Props) {
   const [title, setTitle] = useState(project.title);
   const [description, setDescription] = useState(project.description);
   const [tags, setTags] = useState(project.tags.join(', '));
-  const [mode, setMode] = useState(project.mode);
   const [languageHint, setLanguageHint] = useState(project.language_hint);
-  const [defaultCleanAction, setDefaultCleanAction] = useState(project.default_clean_action);
+  const [defaultCleanAction, setDefaultCleanAction] = useState(project.default_clean_action === 'keep' ? 'mute' : project.default_clean_action);
   const [provider, setProvider] = useState(project.tts_provider);
   const [targetLufs, setTargetLufs] = useState(String(project.target_lufs));
   const [maxTruePeak, setMaxTruePeak] = useState(String(project.max_true_peak));
@@ -42,7 +41,6 @@ export default function ProjectSettings({ project, onSave, onDelete }: Props) {
       title: title.trim() || project.title,
       description,
       tags: parseList(tags),
-      mode,
       language_hint: languageHint,
       default_clean_action: defaultCleanAction,
       tts_provider: provider,
@@ -79,14 +77,6 @@ export default function ProjectSettings({ project, onSave, onDelete }: Props) {
         </label>
         <div className="form-grid two">
           <label className="field">
-            <span className="field-label">{t('upload.workflowMode')}</span>
-            <select value={mode} onChange={(e) => setMode(e.target.value as Project['mode'])}>
-              <option value="annotate">{t('settings.modeAnnotate')}</option>
-              <option value="dub">{t('upload.modeDub')}</option>
-              <option value="clean">{t('settings.modeClean')}</option>
-            </select>
-          </label>
-          <label className="field">
             <span className="field-label">{t('upload.languageHint')}</span>
             <select value={languageHint} onChange={(e) => setLanguageHint(e.target.value as Project['language_hint'])}>
               <option value="auto">{t('settings.langAuto')}</option>
@@ -98,7 +88,7 @@ export default function ProjectSettings({ project, onSave, onDelete }: Props) {
             <span className="field-label">{t('settings.defaultCleanAction')}</span>
             <select
               value={defaultCleanAction}
-              onChange={(e) => setDefaultCleanAction(e.target.value as Project['default_clean_action'])}
+              onChange={(e) => setDefaultCleanAction(e.target.value as typeof defaultCleanAction)}
             >
               <option value="bleep">{t('action.bleep')}</option>
               <option value="mute">{t('action.mute')}</option>

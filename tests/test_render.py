@@ -69,6 +69,7 @@ def test_build_edits_for_each_variant():
     clean = render._build_edits(project, "clean")
     # Manual slot is untouched in clean; the dubbed slot falls back to its clean_action (bleep).
     assert [(e["slot"].id, e["action"], e["kind"], e["text"]) for e in clean] == [
+        ("k", "mute", "mute", ""),
         ("m", "mute", "mute", ""),
         ("b", "bleep", "bleep", ""),
         ("s", "substitute", "tts", "fudge"),

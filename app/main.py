@@ -210,7 +210,7 @@ async def create_project(
     file: UploadFile = File(...),
     title: str | None = Form(None),
     description: str = Form(""),
-    mode: str = Form("annotate"),
+    mode: str = Form("clean"),
     language_hint: str = Form("auto"),
     transcript: UploadFile | None = File(None),
 ) -> dict:
@@ -260,6 +260,7 @@ async def create_project(
         title=(title or Path(filename).stem).strip()[:160] or "Untitled clip",
         description=description,
         mode=mode,  # type: ignore[arg-type]
+        default_clean_action="mute" if mode == "clean" else "bleep",
         language_hint=language_hint,  # type: ignore[arg-type]
         source_filename=filename,
         source_path=f"source{ext}",

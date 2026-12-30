@@ -48,8 +48,8 @@ const en = {
   'voices.phraseMeta': "{syllables} syl · I{intensity}",
   'voices.intensity': "Intensity {intensity} · {register} · {tags}",
   // ---------------------------------------------------------------- shell / nav
-  'app.documentTitle': 'BANCUT — profanity-aware dubbing studio',
-  'app.brandSub': 'Profanity-aware dubbing studio · RU / EN',
+  'app.documentTitle': 'BANCUT — speech cleanup',
+  'app.brandSub': 'Speech cleanup · RU / EN',
   'nav.mainAria': 'Main sections',
   'nav.projects': 'Projects',
   'nav.voices': 'Voices & consent',
@@ -61,7 +61,7 @@ const en = {
   'lang.ruTitle': 'Russian interface',
   'lang.enAria': 'Switch interface language to English',
   'lang.ruAria': 'Switch interface language to Russian',
-  'footer.pipelineNote': "Automatic transcription · video stream copied · edited and clean versions",
+  'footer.pipelineNote': 'Automatic transcription · Original video stream',
 
   // ---------------------------------------------------------------- common
   'common.apply': 'Apply',
@@ -96,27 +96,9 @@ const en = {
   'status.warn': 'warn',
   'status.fail': 'fail',
   'status.skipped': 'skipped',
-  'mode.annotate': 'annotate',
-  'mode.dub': 'dub',
-  'mode.clean': 'clean',
-  'action.keep': 'Keep',
   'action.mute': 'Mute',
   'action.bleep': 'Bleep',
   'action.substitute': 'Substitute',
-  'action.dub': 'Dub',
-  'action.insert': 'Insert',
-  'variant.edited': 'Edited',
-  'variant.clean': 'Clean',
-  'variant.adult': 'Adult master',
-  'variantShort.edited': 'Edited',
-  'variantShort.clean': 'Clean',
-  'variantShort.adult': 'Adult master',
-  'quality.draft': 'Draft',
-  'quality.final': 'Final',
-  'fit.natural': 'natural',
-  'fit.fitted': 'fitted',
-  'fit.short': 'short',
-  'fit.too_long': 'too_long',
   'gender.female': 'Female',
   'gender.male': 'Male',
   'gender.neutral': 'Neutral',
@@ -131,21 +113,14 @@ const en = {
   'upload.videoHint': 'MP4, MOV, WebM, MKV, AVI, TS… dragged or picked here',
   'upload.title': 'Title',
   'upload.titlePlaceholder': 'Defaults to the file name',
-  'upload.workflowMode': 'Workflow mode',
-  'upload.modeAnnotate': 'Annotate — detect and review',
-  'upload.modeDub': 'Dub — replace or insert phrases',
-  'upload.modeClean': 'Clean — make a broadcast-safe cut',
   'upload.languageHint': 'Language hint',
   'upload.langAuto': 'Auto-detect per script',
   'lang.english': 'English',
   'lang.russian': 'Russian',
   'projects.emptyTitle': 'No projects yet',
-  'projects.emptyText':
-    'Upload a clip above to detect RU/EN profanity, review spans, and render edited / clean / adult masters.',
+  'projects.emptyText': 'Upload a video to remove detected Russian and English profanity from audio and captions.',
   'projects.metaDetections': ({ count }) =>
     `${count} ${pluralEn(Number(count), 'detection', 'detections')}`,
-  'projects.metaSpans': ({ count }) => `${count} ${pluralEn(Number(count), 'span', 'spans')}`,
-  'projects.metaRenders': ({ count }) => `${count} ${pluralEn(Number(count), 'render', 'renders')}`,
   'projects.updated': ({ date }) => `updated ${date}`,
   'projects.open': 'Open →',
 
@@ -154,7 +129,7 @@ const en = {
   'project.backShort': '← Projects',
   'project.loading': 'Loading project…',
   'project.tabsAria': 'Project sections',
-  'project.tabReview': ({ count }) => `Review spans (${count})`,
+  'project.tabReview': 'Timeline',
   'project.tabTranscript': 'Transcript',
   'project.tabCaptions': 'Captions',
   'project.tabSettings': 'Settings',
@@ -162,22 +137,14 @@ const en = {
   'project.jobAnalyzing': 'Analyzing',
   'project.queued': 'Queued…',
   'project.working': 'Working…',
-  'project.reanalyzeTitle':
-    'Re-run audio prep, detection and slot planning (keeps manual review decisions)',
+  'project.reanalyzeTitle': 'Run transcription and detection again',
   'project.reanalyzing': 'Analyzing…',
   'project.reanalyze': 'Re-run analysis',
   'project.connectionIssue': ({ error }) => `Connection issue: ${error}`,
-  'project.spansDetections': ({ spans, detections }) =>
-    `${spans} ${pluralEn(Number(spans), 'span', 'spans')} · ${detections} ${pluralEn(
-      Number(detections),
-      'detection',
-      'detections',
-    )}`,
   'project.playerTitle': 'Source player & timeline',
-  'project.playerSubtitle': 'Original audio and picture. Renders always copy this video stream.',
+  'project.playerSubtitle': 'Original picture and sound',
   'project.captionsHeading': 'Captions preview',
-  'project.captionsSubtitle':
-    'Generated from the transcript and applied to each variant (clean wording replaces detected spans).',
+  'project.captionsSubtitle': 'These captions match the clean export.',
   'project.reanalysisStartedToast': 'Re-analysis started…',
   'project.transcriptUploadedToast': ({ name, cues, words }) =>
     `Transcript "${name}" uploaded (${cues} ${pluralEn(Number(cues), 'cue', 'cues')}, ${words} ${pluralEn(
@@ -205,103 +172,18 @@ const en = {
   'voicesIntro.em': 'consent required',
   'voicesIntro.after': " requires a valid consent record before synthesis.",
 
-  // ---------------------------------------------------------------- slots panel
-  'slots.voiceUnavailable': 'unavailable',
-  'slots.voiceConsentOk': 'consent ok',
-  'slots.voiceConsentRequired': 'consent required',
-  'slots.jumpTitle': 'Jump the player to this span',
-  'slots.durationTitle': 'Span duration',
-  'slots.severityTitle': 'Severity',
-  'slots.sev': ({ n }) => `sev ${n}`,
-  'slots.confidenceTitle': 'Detector confidence',
-  'slots.manual': 'manual',
-  'slots.verify': 'verify',
-  'slots.reviewed': 'reviewed',
-  'slots.reviewedCheck': 'Reviewed',
-  'slots.editedAction': 'Edited variant action',
-  'slots.cleanAction': 'Clean variant action',
-  'slots.phraseToSynthesize': ({ mode }) => `Phrase to synthesize (${mode})`,
-  'slots.phraseInserted': 'inserted over the original',
-  'slots.phraseReplaces': 'replaces the original',
-  'slots.phrasePlaceholder': 'e.g. This is unbelievable!',
-  'slots.substitutionLabel': 'Substitution text (clean wording)',
-  'slots.substitutionPlaceholder': 'Replacement wording used in captions and audio',
-  'slots.suggestions': ({ lang, seconds, sev }) =>
-    `Slot-first suggestions (${lang}, ${seconds}s, sev ${sev})`,
-  'slots.candidateTitle': ({ intensity, register, tags, duration }) =>
-    `Intensity ${intensity} · ${register} · ${tags} · estimated ${duration}s`,
-  'slots.candidateMeta': ({ syllables, fit }) => `${syllables} syl · fit ${fit}%`,
-  'slots.voice': 'Voice',
-  'slots.autoVoice': ({ lang }) => `Auto voice (${lang})`,
-  'slots.timingSeconds': 'Timing (seconds)',
-  'slots.slotStartAria': 'Slot start in seconds',
-  'slots.slotEndAria': 'Slot end in seconds',
-  'slots.timingNumeric': 'Enter numeric seconds.',
-  'slots.timingMin': 'End must be at least 0.02s after start.',
-  'slots.reviewerNotes': 'Reviewer notes',
-  'slots.notesPlaceholder': "Optional editing note",
-  'slots.deleteTitle': 'Delete this manual span',
-  'slots.note': ({ note }) => `Note: ${note}`,
-  'slots.fitStatus': ({ status }) => `fit: ${status}`,
-  'slots.fitNatural': ({ natural, slot }) => `natural ${natural}s → slot ${slot}s`,
-  'slots.fitTempo': ({ tempo }) => `tempo ×${tempo}`,
-  'slots.fitFirstTake': 'first take fit',
-  'slots.fitAtRate': ({ rate }) => `fitted at rate ${rate}`,
-  'slots.fitCacheHits': ({ count }) => `cache hits ${count}`,
-  'slots.fitOverflow': ({ overflow }) => `overflow ${overflow}s — pick a shorter phrase`,
-  'slots.addSpanHeading': 'New manual span',
-  'slots.addSpanSubtitle': 'Add a dub/insert at any moment, or mark a span the transcript missed.',
-  'slots.startS': 'Start (s)',
-  'slots.endS': 'End (s)',
-  'slots.language': 'Language',
-  'slots.editedActionShort': 'Edited action',
-  'slots.cleanActionShort': 'Clean action',
-  'slots.severityIntensity': 'Severity / intensity',
-  'slots.sev1': '1 — mild',
-  'slots.sev2': '2 — moderate',
-  'slots.sev3': '3 — strong',
-  'slots.sev4': '4 — strongest',
-  'slots.substituteHint':
-    'A substitute action always renders its clean wording, so the clean-variant action was set to substitute.',
-  'slots.phraseToSynthesizeShort': 'Phrase to synthesize',
-  'slots.phraseInputPlaceholder': 'Words the voice will say',
-  'slots.cleanWording': 'Clean wording / substitution text',
-  'slots.cleanWordingPlaceholder': 'Wording used for substitute and captions',
-  'slots.sourceWords': 'Source words (optional)',
-  'slots.sourceWordsPlaceholder': 'What is said here',
-  'slots.context': 'Context (optional)',
-  'slots.contextPlaceholder': 'Surrounding sentence',
-  'slots.speaker': 'Speaker (optional)',
-  'slots.speakerPlaceholder': 'e.g. Host',
-  'slots.notesOptional': 'Notes (optional)',
-  'slots.notesWhyPlaceholder': 'Why this span exists',
-  'slots.addSpan': 'Add span',
-  'slots.filterAll': 'All',
-  'slots.filterReview': 'Needs review',
-  'slots.filterEdited': 'Edited',
-  'slots.filterClean': 'Clean',
-  'slots.filterManual': 'Manual',
-  'slots.searchPlaceholder': 'Search spans…',
-  'slots.searchAria': 'Search spans',
-  'slots.addManual': '+ Manual span',
-  'slots.emptyTitle': 'No spans yet',
-  'slots.emptyText': "Detected spans appear here after analysis. You can also add a span manually.",
-  'slots.noMatch': 'No spans match this filter.',
-  'slots.errNumbers': 'Start and end must be numbers.',
-  'slots.errNegative': 'Start cannot be negative.',
-  'slots.errInsideClip': ({ duration }) => `End must stay inside the clip (${duration}s).`,
-  'slots.errPhraseRequired': 'Phrase text is required for dub/insert.',
-  'slots.errSubstituteRequired': 'Substitution text is required for substitute.',
+  // ---------------------------------------------------------------- preflight
 
   'preflight.heading': 'Preflight',
   'preflight.ready': 'ready',
   'preflight.blocked': 'blocked',
-  'preflight.blocking': ({ variant }) => `Blocking ${variant}`,
 
   // ---------------------------------------------------------------- runtime: preflight items (server-generated)
   'pre.item.metadata': 'Title / description / tags',
-  'pre.item.clean_plan': 'Clean variant covers every flagged span',
-  'pre.item.timing': 'Edited spans do not overlap',
+  'pre.item.clean_plan': 'Speech cleanup',
+  'pre.timing.conflict': 'Overlapping audio edits. Check the transcript timing and run analysis again.',
+  'pre.clean.incomplete': 'Run analysis again before rendering.',
+  'pre.item.timing': 'Audio timing',
   'pre.item.consent': 'Voice consent',
   'pre.item.tts_provider': 'Speech provider',
   'pre.item.captions': 'Captions source',
@@ -309,11 +191,6 @@ const en = {
     `Flagged terms in metadata: ${words}. Clean metadata before publishing to broad feeds.`,
   'pre.metadata.emptyTitle': 'Title is empty.',
   'pre.metadata.ok': 'No flagged terms found in metadata.',
-  'pre.clean.warn': ({ count }) =>
-    `${count} ${pluralEn(Number(count), 'span is', 'spans are')} left as 'keep' in the clean variant.`,
-  'pre.clean.ok': 'Every flagged span has a mute, bleep or substitute action in the clean variant.',
-  'pre.timing.note': ({ variant, a, b }) => `${variant} variant: slots ${a} and ${b} overlap`,
-  'pre.timing.overlap': ({ notes }) => `${notes}. Move or shorten one of the spans.`,
   'pre.timing.ok': 'Every edited span has its own time window.',
   'pre.consent.notFound': ({ slot, voice }) => `${slot}: voice '${voice}' not found`,
   'pre.consent.unavailable': ({ slot, voice }) =>
@@ -328,12 +205,11 @@ const en = {
   'pre.tts.none': 'No synthesized speech required by the current plan.',
   'pre.tts.errSapiNoVoices': 'SAPI provider selected but no Windows speech voices are installed.',
   'pre.tts.errEdgeMissing': "Edge TTS provider selected but the 'edge-tts' package is not installed.",
-  'pre.captions.ok': 'Transcript available; SRT/VTT will be generated for each variant.',
+  'pre.captions.ok': 'Transcript available for SRT/VTT captions.',
   'pre.captions.warn':
     'No transcript available: captions will only cover slots and may be empty.',
 
   // ---------------------------------------------------------------- render panel
-  'output.video': 'Video',
   'output.mix': 'Mix WAV',
   'output.srt': 'SRT',
   'output.vtt': 'VTT',
@@ -352,35 +228,17 @@ const en = {
   'metric.video_codec': 'Video codec',
   'metric.back_asr_recall': 'Back-ASR word recall',
   'qcview.head': ({ overall }) => `QC ${overall}`,
-  'qcview.meta': ({ variant, quality, date }) =>
-    `${variant} · ${quality} · generated ${date}`,
-  'qcview.slot': 'Slot',
-  'qcview.text': 'Text',
-  'qcview.action': 'Action',
-  'qcview.natural': 'Natural → slot (s)',
-  'qcview.tempo': 'Tempo',
-  'qcview.fit': 'Fit',
-  'render.provider': ({ provider }) => `Provider: ${provider}`,
-  'render.renderTime': ({ seconds }) => `${seconds}s render time`,
-  'render.plan': ({ hash }) => `Plan ${hash}`,
   'render.failedDefault': 'Render failed.',
   'render.heading': 'Render',
-  'render.subtitle': 'Video stream is copied; only audio is edited and muxed.',
-  'render.variant': 'Variant',
-  'render.qualityPass': 'Quality pass',
-  'render.qualityDraft': 'Draft — fast preview',
-  'render.qualityFinal': 'Final — extra takes, full check',
-  'render.container': 'Container',
-  'render.containerAuto': 'Auto (match source)',
-  'render.preflightPassed': ({ variant }) => `Preflight passed for ${variant}.`,
-  'render.preflightBlocks': ({ variant, reason }) => `Preflight blocks ${variant}: ${reason}`,
-  'render.preflightBlocksFallback': 'see checks above.',
+  'render.container': 'Format',
+  'render.containerAuto': 'Auto',
   'render.jobRunning': 'Render job running…',
-  'render.renderButton': ({ variant }) => `Render ${variant}`,
-  'render.warnings': ({ count }) =>
-    `${count} ${pluralEn(Number(count), 'warning', 'warnings')} — review the preflight list.`,
-  'renders.heading': 'Renders',
-  'renders.empty': "Choose a version to render your first video.",
+  'render.renderButton': 'Render video',
+  'render.saveAs': 'Save video as…',
+  'render.saved': 'Video saved',
+  'render.saveError': 'Could not save the video.',
+  'render.saveHint': 'To choose a folder, right-click and select “Save link as…”.',
+  'render.details': 'Captions, audio & quality report',
 
   // ---------------------------------------------------------------- runtime: QC checks (server-generated)
   'qc.item.consent': 'Voice consent',
@@ -421,7 +279,7 @@ const en = {
     } trimmed: ${ids}. Pick a shorter phrase or extend the slot.`,
   'qc.tts.ok': ({ count, fitted }) =>
     `All ${count} synthesized ${pluralEn(Number(count), 'span', 'spans')} fit their slots (${fitted} via pitch-preserving stretch ≤ +10%).`,
-  'qc.tts.none': 'No synthesized speech in this variant.',
+  'qc.tts.none': 'No synthesized speech.',
   'qc.firstRate': ({ pct }) =>
     `${pct}% of spans fit on the first (rate 0) take; target is ≥ 90%.`,
   'qc.provider.placeholder':
@@ -477,7 +335,7 @@ const en = {
   'job.doneQc': ({ overall }) => `Done — QC ${overall}`,
   'warn.noAsr': "Speech recognition is missing. Run BANCUT.bat to install it, then retry analysis.",
   'warn.noMatches':
-    'No RU/EN profanity matched the lexicon in this transcript. Add manual spans if needed.',
+    'No RU/EN profanity matched the lexicon in this transcript.',
 
   // ---------------------------------------------------------------- player / timeline / transcript / captions
   'player.play': '▶ Play',
@@ -486,11 +344,9 @@ const en = {
   'player.pauseAria': 'Pause',
   'player.mute': '🔊 Mute',
   'player.unmute': '🔇 Unmute',
-  'player.hint': 'Click the waveform to seek · click a marker to select a span',
+  'player.hint': 'Click the waveform or a marker to jump to that time.',
   'timeline.seekAria': 'Seek within the source clip',
-  'timeline.slotTitle': ({ text, action, start, end }) =>
-    `${text} — ${action} (${start}s–${end}s)`,
-  'timeline.slotAria': ({ text, action }) => `Slot ${text}, ${action}`,
+  'timeline.marker': ({ start, end }) => `${start}–${end} s`,
   'transcript.source': ({ value }) => `source: ${value}`,
   'transcript.engine': ({ value }) => `engine: ${value}`,
   'transcript.model': ({ value }) => `model: ${value}`,
@@ -506,10 +362,9 @@ const en = {
   'transcript.colStart': 'Start',
   'transcript.colEnd': 'End',
   'transcript.colText': 'Cue text',
-  'captions.variantAria': 'Caption variant',
   'captions.formatAria': 'Caption format',
   'captions.cueCount': ({ count }) => `${count} ${pluralEn(Number(count), 'cue', 'cues')}`,
-  'captions.empty': "No captions for this version yet.",
+  'captions.empty': "No captions yet.",
   'captions.loadingCaptions': 'Loading captions…',
 
   // ---------------------------------------------------------------- settings
@@ -517,10 +372,8 @@ const en = {
   'settings.description': 'Description',
   'settings.tags': 'Tags (comma separated)',
   'settings.tagsPlaceholder': 'clip, interview, ru',
-  'settings.modeAnnotate': 'Annotate — detect and review only',
-  'settings.modeClean': 'Clean — prepare a broadcast-safe variant',
   'settings.langAuto': 'Auto (per script)',
-  'settings.defaultCleanAction': 'Default clean action',
+  'settings.defaultCleanAction': 'Audio cleanup',
   'settings.speechProvider': 'Speech provider',
   'settings.providerAuto': 'Auto (best available)',
   'settings.providerSapi': 'Windows SAPI (offline)',
@@ -630,8 +483,8 @@ const ru: Record<TranslationKey, Entry> = {
   'voices.phraseMeta': "слогов: {syllables} · И{intensity}",
   'voices.intensity': "Интенсивность {intensity} · {register} · {tags}",
   // ---------------------------------------------------------------- shell / nav
-  'app.documentTitle': 'BANCUT — студия дубляжа с учётом ненормативной лексики',
-  'app.brandSub': 'Студия дубляжа с учётом мата · RU / EN',
+  'app.documentTitle': 'BANCUT — очистка речи',
+  'app.brandSub': 'Очистка речи · RU / EN',
   'nav.mainAria': 'Основные разделы',
   'nav.projects': 'Проекты',
   'nav.voices': 'Голоса и согласия',
@@ -643,7 +496,7 @@ const ru: Record<TranslationKey, Entry> = {
   'lang.ruTitle': 'Русский язык интерфейса',
   'lang.enAria': 'Переключить язык интерфейса на английский',
   'lang.ruAria': 'Переключить язык интерфейса на русский',
-  'footer.pipelineNote': "Автоматическая расшифровка · копирование видеопотока · монтаж и очистка речи",
+  'footer.pipelineNote': 'Автоматическая расшифровка · Исходный видеопоток',
 
   // ---------------------------------------------------------------- common
   'common.apply': 'Применить',
@@ -678,27 +531,9 @@ const ru: Record<TranslationKey, Entry> = {
   'status.warn': 'предупреждение',
   'status.fail': 'ошибка',
   'status.skipped': 'пропущено',
-  'mode.annotate': 'разметка',
-  'mode.dub': 'дубляж',
-  'mode.clean': 'чистка',
-  'action.keep': 'Оставить',
   'action.mute': 'Заглушить',
   'action.bleep': 'Запикать',
   'action.substitute': 'Заменить',
-  'action.dub': 'Озвучить',
-  'action.insert': 'Вставить',
-  'variant.edited': 'Изменённая версия',
-  'variant.clean': 'Чистая версия',
-  'variant.adult': 'Версия 18+',
-  'variantShort.edited': 'Изменённая',
-  'variantShort.clean': 'Чистая',
-  'variantShort.adult': 'Версия 18+',
-  'quality.draft': 'Черновик',
-  'quality.final': 'Финал',
-  'fit.natural': 'естественно',
-  'fit.fitted': 'подогнано',
-  'fit.short': 'короче',
-  'fit.too_long': 'слишком длинно',
   'gender.female': 'Женский',
   'gender.male': 'Мужской',
   'gender.neutral': 'Нейтральный',
@@ -713,23 +548,14 @@ const ru: Record<TranslationKey, Entry> = {
   'upload.videoHint': 'MP4, MOV, WebM, MKV, AVI, TS… перетащите или выберите здесь',
   'upload.title': 'Название',
   'upload.titlePlaceholder': 'По умолчанию — имя файла',
-  'upload.workflowMode': 'Режим работы',
-  'upload.modeAnnotate': 'Разметка — найти и проверить',
-  'upload.modeDub': 'Дубляж — заменить или вставить фразы',
-  'upload.modeClean': 'Чистка — версия, безопасная для эфира',
   'upload.languageHint': 'Язык речи',
   'upload.langAuto': 'Определять автоматически',
   'lang.english': 'Английский',
   'lang.russian': 'Русский',
   'projects.emptyTitle': 'Проектов пока нет',
-  'projects.emptyText':
-    'Загрузите клип выше, чтобы найти русский и английский мат, проверить фрагменты и отрендерить изменённую версию, чистую версию или версию 18+.',
+  'projects.emptyText': 'Загрузите видео, чтобы убрать найденный русский и английский мат из звука и субтитров.',
   'projects.metaDetections': ({ count }) =>
     `${count} ${pluralRu(Number(count), 'находка', 'находки', 'находок')}`,
-  'projects.metaSpans': ({ count }) =>
-    `${count} ${pluralRu(Number(count), 'фрагмент', 'фрагмента', 'фрагментов')}`,
-  'projects.metaRenders': ({ count }) =>
-    `${count} ${pluralRu(Number(count), 'рендер', 'рендера', 'рендеров')}`,
   'projects.updated': ({ date }) => `обновлено ${date}`,
   'projects.open': 'Открыть →',
 
@@ -738,7 +564,7 @@ const ru: Record<TranslationKey, Entry> = {
   'project.backShort': '← Проекты',
   'project.loading': 'Загрузка проекта…',
   'project.tabsAria': 'Разделы проекта',
-  'project.tabReview': ({ count }) => `Проверка фрагментов (${count})`,
+  'project.tabReview': 'Таймлайн',
   'project.tabTranscript': 'Транскрипт',
   'project.tabCaptions': 'Субтитры',
   'project.tabSettings': 'Настройки',
@@ -746,24 +572,14 @@ const ru: Record<TranslationKey, Entry> = {
   'project.jobAnalyzing': 'Анализ',
   'project.queued': 'В очереди…',
   'project.working': 'Выполняется…',
-  'project.reanalyzeTitle':
-    'Повторить подготовку аудио, поиск и планирование фрагментов (ручные правки сохраняются)',
+  'project.reanalyzeTitle': 'Повторить расшифровку и поиск',
   'project.reanalyzing': 'Анализ…',
   'project.reanalyze': 'Повторить анализ',
   'project.connectionIssue': ({ error }) => `Проблема с соединением: ${error}`,
-  'project.spansDetections': ({ spans, detections }) =>
-    `${spans} ${pluralRu(Number(spans), 'фрагмент', 'фрагмента', 'фрагментов')} · ${detections} ${pluralRu(
-      Number(detections),
-      'находка',
-      'находки',
-      'находок',
-    )}`,
   'project.playerTitle': 'Исходник и таймлайн',
-  'project.playerSubtitle':
-    'Оригинальные звук и картинка. При рендере этот видеопоток всегда копируется без изменений.',
+  'project.playerSubtitle': 'Исходное изображение и звук',
   'project.captionsHeading': 'Предпросмотр субтитров',
-  'project.captionsSubtitle':
-    'Формируются из транскрипта для каждого варианта (в чистой версии найденные фрагменты заменяются).',
+  'project.captionsSubtitle': 'Субтитры для готового видео.',
   'project.reanalysisStartedToast': 'Повторный анализ запущен…',
   'project.transcriptUploadedToast': ({ name, cues, words }) =>
     `Транскрипт «${name}» загружен (${cues} ${pluralRu(
@@ -793,104 +609,18 @@ const ru: Record<TranslationKey, Entry> = {
   'voicesIntro.em': 'требуется согласие',
   'voicesIntro.after': " можно использовать только при наличии действующего согласия.",
 
-  // ---------------------------------------------------------------- slots panel
-  'slots.voiceUnavailable': 'недоступен',
-  'slots.voiceConsentOk': 'согласие есть',
-  'slots.voiceConsentRequired': 'нужно согласие',
-  'slots.jumpTitle': 'Перейти в плеере к этому фрагменту',
-  'slots.durationTitle': 'Длительность фрагмента',
-  'slots.severityTitle': 'Серьёзность',
-  'slots.sev': ({ n }) => `ур. ${n}`,
-  'slots.confidenceTitle': 'Уверенность детектора',
-  'slots.manual': 'вручную',
-  'slots.verify': 'проверить',
-  'slots.reviewed': 'проверено',
-  'slots.reviewedCheck': 'Проверено',
-  'slots.editedAction': 'Действие в изменённой версии',
-  'slots.cleanAction': 'Действие в чистой версии',
-  'slots.phraseToSynthesize': ({ mode }) => `Фраза для синтеза (${mode})`,
-  'slots.phraseInserted': 'вставляется поверх оригинала',
-  'slots.phraseReplaces': 'заменяет оригинал',
-  'slots.phrasePlaceholder': 'напр. Вот это поворот!',
-  'slots.substitutionLabel': 'Текст замены (чистая формулировка)',
-  'slots.substitutionPlaceholder': 'Формулировка замены для субтитров и аудио',
-  'slots.suggestions': ({ lang, seconds, sev }) =>
-    `Подсказки под фрагмент (${lang}, ${seconds} с, ур. ${sev})`,
-  'slots.candidateTitle': ({ intensity, register, tags, duration }) =>
-    `Интенсивность ${intensity} · ${register} · ${tags} · ~${duration} с`,
-  'slots.candidateMeta': ({ syllables, fit }) => `${syllables} сл. · подходит ${fit}%`,
-  'slots.voice': 'Голос',
-  'slots.autoVoice': ({ lang }) => `Автоголос (${lang})`,
-  'slots.timingSeconds': 'Тайминг (секунды)',
-  'slots.slotStartAria': 'Начало фрагмента в секундах',
-  'slots.slotEndAria': 'Конец фрагмента в секундах',
-  'slots.timingNumeric': 'Введите время в секундах числом.',
-  'slots.timingMin': 'Конец должен быть минимум на 0,02 с позже начала.',
-  'slots.reviewerNotes': 'Заметки проверяющего',
-  'slots.notesPlaceholder': "Заметка о правке",
-  'slots.deleteTitle': 'Удалить этот ручной фрагмент',
-  'slots.note': ({ note }) => `Заметка: ${note}`,
-  'slots.fitStatus': ({ status }) => `подгонка: ${status}`,
-  'slots.fitNatural': ({ natural, slot }) => `естественно ${natural} с → слот ${slot} с`,
-  'slots.fitTempo': ({ tempo }) => `темп ×${tempo}`,
-  'slots.fitFirstTake': 'подошло с первого дубля',
-  'slots.fitAtRate': ({ rate }) => `подогнано на скорости ${rate}`,
-  'slots.fitCacheHits': ({ count }) => `попаданий в кэш: ${count}`,
-  'slots.fitOverflow': ({ overflow }) => `перебор ${overflow} с — выберите фразу короче`,
-  'slots.addSpanHeading': 'Новый ручной фрагмент',
-  'slots.addSpanSubtitle':
-    'Добавьте дубляж или вставку в любой момент либо отметьте фрагмент, пропущенный транскриптом.',
-  'slots.startS': 'Начало (с)',
-  'slots.endS': 'Конец (с)',
-  'slots.language': 'Язык',
-  'slots.editedActionShort': 'Действие в изменённой',
-  'slots.cleanActionShort': 'Действие в чистой',
-  'slots.severityIntensity': 'Серьёзность / интенсивность',
-  'slots.sev1': '1 — мягко',
-  'slots.sev2': '2 — умеренно',
-  'slots.sev3': '3 — сильно',
-  'slots.sev4': '4 — максимально',
-  'slots.substituteHint':
-    'Действие «Заменить» всегда использует чистую формулировку, поэтому для чистой версии выбрано «Заменить».',
-  'slots.phraseToSynthesizeShort': 'Фраза для синтеза',
-  'slots.phraseInputPlaceholder': 'Слова, которые произнесёт голос',
-  'slots.cleanWording': 'Чистая формулировка / текст замены',
-  'slots.cleanWordingPlaceholder': 'Формулировка для замены и субтитров',
-  'slots.sourceWords': 'Исходные слова (необязательно)',
-  'slots.sourceWordsPlaceholder': 'Что здесь сказано',
-  'slots.context': 'Контекст (необязательно)',
-  'slots.contextPlaceholder': 'Окружающее предложение',
-  'slots.speaker': 'Говорящий (необязательно)',
-  'slots.speakerPlaceholder': 'напр. Ведущий',
-  'slots.notesOptional': 'Заметки (необязательно)',
-  'slots.notesWhyPlaceholder': 'Зачем нужен этот фрагмент',
-  'slots.addSpan': 'Добавить фрагмент',
-  'slots.filterAll': 'Все',
-  'slots.filterReview': 'Нужна проверка',
-  'slots.filterEdited': 'Изменённые',
-  'slots.filterClean': 'Чистые',
-  'slots.filterManual': 'Ручные',
-  'slots.searchPlaceholder': 'Поиск по фрагментам…',
-  'slots.searchAria': 'Поиск по фрагментам',
-  'slots.addManual': '+ Ручной фрагмент',
-  'slots.emptyTitle': 'Фрагментов пока нет',
-  'slots.emptyText': "После анализа здесь появятся найденные фрагменты. Их также можно добавить вручную.",
-  'slots.noMatch': 'Ни один фрагмент не подходит под этот фильтр.',
-  'slots.errNumbers': 'Начало и конец должны быть числами.',
-  'slots.errNegative': 'Начало не может быть отрицательным.',
-  'slots.errInsideClip': ({ duration }) => `Конец должен быть внутри клипа (${duration} с).`,
-  'slots.errPhraseRequired': 'Для дубляжа/вставки нужен текст фразы.',
-  'slots.errSubstituteRequired': 'Для замены нужен текст замены.',
+  // ---------------------------------------------------------------- preflight
 
   'preflight.heading': 'Предпроверка',
   'preflight.ready': 'готово',
   'preflight.blocked': 'заблокировано',
-  'preflight.blocking': ({ variant }) => `Блокировка: ${variant}`,
 
   // ---------------------------------------------------------------- runtime: preflight items (server-generated)
   'pre.item.metadata': 'Название / описание / теги',
-  'pre.item.clean_plan': 'Чистая версия покрывает все отмеченные фрагменты',
-  'pre.item.timing': 'Изменённые фрагменты не пересекаются',
+  'pre.item.clean_plan': 'Очистка речи',
+  'pre.timing.conflict': 'Фрагменты пересекаются. Проверьте время в расшифровке и повторите анализ.',
+  'pre.clean.incomplete': 'Повторите анализ перед рендером.',
+  'pre.item.timing': 'Тайминг звука',
   'pre.item.consent': 'Согласие на голос',
   'pre.item.tts_provider': 'Провайдер речи',
   'pre.item.captions': 'Источник субтитров',
@@ -898,18 +628,6 @@ const ru: Record<TranslationKey, Entry> = {
     `В метаданных найдены отмеченные слова: ${words}. Очистите метаданные перед публикацией в широкие ленты.`,
   'pre.metadata.emptyTitle': 'Название пустое.',
   'pre.metadata.ok': 'Отмеченных слов в метаданных не найдено.',
-  'pre.clean.warn': ({ count }) =>
-    `В чистой версии ${count} ${pluralRu(
-      Number(count),
-      'фрагмент оставлен',
-      'фрагмента оставлены',
-      'фрагментов оставлены',
-    )} как «оставить».`,
-  'pre.clean.ok':
-    'Для каждого отмеченного фрагмента в чистой версии выбрано действие «заглушить», «запикать» или «заменить».',
-  'pre.timing.note': ({ variant, a, b }) =>
-    `вариант «${variant}»: фрагменты ${a} и ${b} пересекаются`,
-  'pre.timing.overlap': ({ notes }) => `${notes}. Сдвиньте или укоротите один из фрагментов.`,
   'pre.timing.ok': 'У каждого изменённого фрагмента своё временное окно.',
   'pre.consent.notFound': ({ slot, voice }) => `${slot}: голос «${voice}» не найден`,
   'pre.consent.unavailable': ({ slot, voice }) =>
@@ -926,12 +644,11 @@ const ru: Record<TranslationKey, Entry> = {
     'Выбран провайдер SAPI, но голоса Windows Speech не установлены.',
   'pre.tts.errEdgeMissing':
     "Выбран провайдер Edge TTS, но пакет 'edge-tts' не установлен.",
-  'pre.captions.ok': 'Транскрипт доступен; для каждого варианта будут созданы SRT/VTT.',
+  'pre.captions.ok': 'Транскрипт для субтитров SRT/VTT доступен.',
   'pre.captions.warn':
     'Транскрипта нет: субтитры будут построены только по фрагментам и могут быть пустыми.',
 
   // ---------------------------------------------------------------- render panel
-  'output.video': 'Видео',
   'output.mix': 'Микс WAV',
   'output.srt': 'SRT',
   'output.vtt': 'VTT',
@@ -950,37 +667,17 @@ const ru: Record<TranslationKey, Entry> = {
   'metric.video_codec': 'Видеокодек',
   'metric.back_asr_recall': 'Распознавание слов (back-ASR)',
   'qcview.head': ({ overall }) => `QC: ${overall}`,
-  'qcview.meta': ({ variant, quality, date }) =>
-    `${variant} · ${quality} · создано ${date}`,
-  'qcview.slot': 'Фрагмент',
-  'qcview.text': 'Текст',
-  'qcview.action': 'Действие',
-  'qcview.natural': 'Естеств. → слот (с)',
-  'qcview.tempo': 'Темп',
-  'qcview.fit': 'Подгонка',
-  'render.provider': ({ provider }) => `Провайдер: ${provider}`,
-  'render.renderTime': ({ seconds }) => `время рендера ${seconds} с`,
-  'render.plan': ({ hash }) => `План ${hash}`,
   'render.failedDefault': 'Рендер не удался.',
   'render.heading': 'Рендер',
-  'render.subtitle':
-    'Видеопоток копируется; изменяется и подмешивается только аудио.',
-  'render.variant': 'Вариант',
-  'render.qualityPass': 'Качество рендера',
-  'render.qualityDraft': 'Черновик — быстрое превью',
-  'render.qualityFinal': 'Финал — дополнительные дубли и полная проверка',
-  'render.container': 'Контейнер',
-  'render.containerAuto': 'Авто (как в исходнике)',
-  'render.preflightPassed': ({ variant }) => `Предпроверка пройдена: ${variant}.`,
-  'render.preflightBlocks': ({ variant, reason }) =>
-    `Предпроверка не пропускает: ${variant} — ${reason}`,
-  'render.preflightBlocksFallback': 'см. проверки выше.',
+  'render.container': 'Формат',
+  'render.containerAuto': 'Авто',
   'render.jobRunning': 'Рендер выполняется…',
-  'render.renderButton': ({ variant }) => `Запустить рендер: ${variant}`,
-  'render.warnings': ({ count }) =>
-    `Предупреждений: ${count} — проверьте список предпроверки.`,
-  'renders.heading': 'Рендеры',
-  'renders.empty': "Выберите версию и запустите рендер.",
+  'render.renderButton': 'Запустить рендер',
+  'render.saveAs': 'Сохранить видео как…',
+  'render.saved': 'Видео сохранено',
+  'render.saveError': 'Не удалось сохранить видео.',
+  'render.saveHint': 'Чтобы выбрать папку, нажмите правой кнопкой и выберите «Сохранить ссылку как…».',
+  'render.details': 'Субтитры, звук и отчёт о качестве',
 
   // ---------------------------------------------------------------- runtime: QC checks (server-generated)
   'qc.item.consent': 'Согласие на голос',
@@ -1024,7 +721,7 @@ const ru: Record<TranslationKey, Entry> = {
     )} ускорения более +10% и ${pluralRu(Number(count), 'был обрезан', 'были обрезаны', 'были обрезаны')}: ${ids}. Выберите фразу короче или увеличьте слот.`,
   'qc.tts.ok': ({ count, fitted }) =>
     `Все синтезированные фрагменты (${count}) укладываются в свои слоты (${fitted} — растяжением с сохранением высоты тона ≤ +10%).`,
-  'qc.tts.none': 'В этом варианте нет синтезированной речи.',
+  'qc.tts.none': 'Синтез речи не использовался.',
   'qc.firstRate': ({ pct }) =>
     `${pct}% фрагментов укладываются с первого дубля (скорость 0); цель — ≥ 90%.`,
   'qc.provider.placeholder':
@@ -1082,7 +779,7 @@ const ru: Record<TranslationKey, Entry> = {
   'job.doneQc': ({ overall }) => `Готово — QC: ${overall}`,
   'warn.noAsr': "Модуль распознавания речи не установлен. Запустите BANCUT.bat и повторите анализ.",
   'warn.noMatches':
-    'В этом транскрипте не найдено русского или английского мата по словарю. При необходимости добавьте фрагменты вручную.',
+    'В этом транскрипте не найдено русского или английского мата по словарю.',
 
   // ---------------------------------------------------------------- player / timeline / transcript / captions
   'player.play': '▶ Запустить',
@@ -1091,11 +788,9 @@ const ru: Record<TranslationKey, Entry> = {
   'player.pauseAria': 'Пауза',
   'player.mute': '🔊 Выключить звук',
   'player.unmute': '🔇 Включить звук',
-  'player.hint': 'Клик по волне — перемотка · клик по маркеру — выбор фрагмента',
+  'player.hint': 'Нажмите на волну или маркер для перехода к нужному моменту.',
   'timeline.seekAria': 'Перемотка по исходному клипу',
-  'timeline.slotTitle': ({ text, action, start, end }) =>
-    `${text} — ${action} (${start} с–${end} с)`,
-  'timeline.slotAria': ({ text, action }) => `Фрагмент ${text}, ${action}`,
+  'timeline.marker': ({ start, end }) => `${start}–${end} с`,
   'transcript.source': ({ value }) => `источник: ${value}`,
   'transcript.engine': ({ value }) => `движок: ${value}`,
   'transcript.model': ({ value }) => `модель: ${value}`,
@@ -1113,11 +808,10 @@ const ru: Record<TranslationKey, Entry> = {
   'transcript.colStart': 'Начало',
   'transcript.colEnd': 'Конец',
   'transcript.colText': 'Текст реплики',
-  'captions.variantAria': 'Вариант субтитров',
   'captions.formatAria': 'Формат субтитров',
   'captions.cueCount': ({ count }) =>
     `${count} ${pluralRu(Number(count), 'реплика', 'реплики', 'реплик')}`,
-  'captions.empty': "Для этой версии пока нет субтитров.",
+  'captions.empty': "Субтитров пока нет.",
   'captions.loadingCaptions': 'Загрузка субтитров…',
 
   // ---------------------------------------------------------------- settings
@@ -1125,10 +819,8 @@ const ru: Record<TranslationKey, Entry> = {
   'settings.description': 'Описание',
   'settings.tags': 'Теги (через запятую)',
   'settings.tagsPlaceholder': 'клип, интервью, ru',
-  'settings.modeAnnotate': 'Разметка — только поиск и проверка',
-  'settings.modeClean': 'Чистка — подготовить безопасный для эфира вариант',
   'settings.langAuto': 'Авто (по письменности)',
-  'settings.defaultCleanAction': 'Действие чистого варианта по умолчанию',
+  'settings.defaultCleanAction': 'Очистка звука',
   'settings.speechProvider': 'Провайдер речи',
   'settings.providerAuto': 'Авто (лучший доступный)',
   'settings.providerSapi': 'Windows SAPI (офлайн)',
@@ -1314,45 +1006,6 @@ const STATUS_KEYS: Record<string, TranslationKey> = {
   skipped: 'status.skipped',
 };
 
-const MODE_KEYS: Record<string, TranslationKey> = {
-  annotate: 'mode.annotate',
-  dub: 'mode.dub',
-  clean: 'mode.clean',
-};
-
-const ACTION_KEYS: Record<string, TranslationKey> = {
-  keep: 'action.keep',
-  mute: 'action.mute',
-  bleep: 'action.bleep',
-  substitute: 'action.substitute',
-  dub: 'action.dub',
-  insert: 'action.insert',
-};
-
-const VARIANT_KEYS: Record<string, TranslationKey> = {
-  edited: 'variant.edited',
-  clean: 'variant.clean',
-  adult: 'variant.adult',
-};
-
-const VARIANT_SHORT_KEYS: Record<string, TranslationKey> = {
-  edited: 'variantShort.edited',
-  clean: 'variantShort.clean',
-  adult: 'variantShort.adult',
-};
-
-const QUALITY_KEYS: Record<string, TranslationKey> = {
-  draft: 'quality.draft',
-  final: 'quality.final',
-};
-
-const FIT_KEYS: Record<string, TranslationKey> = {
-  natural: 'fit.natural',
-  fitted: 'fit.fitted',
-  short: 'fit.short',
-  too_long: 'fit.too_long',
-};
-
 const GENDER_KEYS: Record<string, TranslationKey> = {
   female: 'gender.female',
   male: 'gender.male',
@@ -1372,30 +1025,6 @@ function pickLabel(t: TFunction, keys: Record<string, TranslationKey>, value: st
 
 export function statusLabel(t: TFunction, status: string): string {
   return pickLabel(t, STATUS_KEYS, status);
-}
-
-export function modeLabel(t: TFunction, mode: string): string {
-  return pickLabel(t, MODE_KEYS, mode);
-}
-
-export function actionLabel(t: TFunction, action: string): string {
-  return pickLabel(t, ACTION_KEYS, action);
-}
-
-export function variantLabel(t: TFunction, variant: string): string {
-  return pickLabel(t, VARIANT_KEYS, variant);
-}
-
-export function variantShortLabel(t: TFunction, variant: string): string {
-  return pickLabel(t, VARIANT_SHORT_KEYS, variant);
-}
-
-export function qualityLabel(t: TFunction, quality: string): string {
-  return pickLabel(t, QUALITY_KEYS, quality);
-}
-
-export function fitStatusLabel(t: TFunction, status: string): string {
-  return pickLabel(t, FIT_KEYS, status);
 }
 
 export function genderLabel(t: TFunction, gender: string): string {
@@ -1423,7 +1052,6 @@ const messagePatterns: [RegExp, TranslationKey][] = [
   [/^Missing text for spans: (?<ids>.+)$/, 'pre.text.missing'],
   [/^Provider '(?<provider>.+)' is available\.$/, 'pre.tts.ok'],
   [/^Flagged terms in metadata: (?<words>.+)\. Clean metadata before publishing to broad feeds\.$/, 'pre.metadata.flagged'],
-  [/^(?<count>\d+) span\(s\) are left as 'keep' in the clean variant\.$/, 'pre.clean.warn'],
   [/^Video stream matches source \((?<codec>\S+) (?<width>\d+)x(?<height>\d+) @ (?<fps>.+)\) and was muxed with -c:v copy\.$/, 'qc.video.ok'],
   [/^(?<lufs>[-.\d]+) LUFS \(target (?<target>[-.\d]+) LUFS\)\.$/, 'qc.loudness.normal'],
   [/^(?<lufs>[-.\d]+) LUFS \(original audio preserved; social-ready target is -16 to -14 LUFS\)\.$/, 'qc.loudness.adult'],

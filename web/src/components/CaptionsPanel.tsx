@@ -1,18 +1,15 @@
-import { useI18n, variantLabel } from '../i18n';
+import { useI18n } from '../i18n';
 import { useEffect, useState } from 'react';
 import { api, errorLines } from '../api';
-import type { CaptionsPreview, Variant } from '../types';
-import { VARIANTS } from '../util';
+import type { CaptionsPreview } from '../types';
 
 interface Props {
   projectId: string;
   refreshToken: string;
-  defaultVariant?: Variant;
 }
 
-export default function CaptionsPanel({ projectId, refreshToken, defaultVariant = 'clean' }: Props) {
+export default function CaptionsPanel({ projectId, refreshToken }: Props) {
   const { t } = useI18n();
-  const [variant, setVariant] = useState<Variant>(defaultVariant);
   const [format, setFormat] = useState<'srt' | 'vtt'>('srt');
   const [data, setData] = useState<CaptionsPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +20,7 @@ export default function CaptionsPanel({ projectId, refreshToken, defaultVariant 
     let cancelled = false;
     setLoading(true);
     api
-      .getCaptions(projectId, variant)
+      .getCaptions(projectId)
       .then((res) => {
         if (!cancelled) {
           setData(res);
@@ -39,7 +36,7 @@ export default function CaptionsPanel({ projectId, refreshToken, defaultVariant 
     return () => {
       cancelled = true;
     };
-  }, [projectId, variant, refreshToken]);
+  }, [projectId, refreshToken]);
 
   const text = data ? (format === 'srt' ? data.srt : data.vtt) : '';
 
@@ -58,7 +55,7 @@ export default function CaptionsPanel({ projectId, refreshToken, defaultVariant 
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `captions_${variant}.${format}`;
+    a.download = `captions_clean.${format}`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -66,19 +63,6 @@ export default function CaptionsPanel({ projectId, refreshToken, defaultVariant 
   return (
     <div className="captions-panel">
       <div className="captions-toolbar">
-        <div className="segmented" role="group" aria-label={t('captions.variantAria')}>
-          {VARIANTS.map((v) => (
-            <button
-              key={v}
-              type="button"
-              className={`seg ${variant === v ? 'active' : ''}`}
-              aria-pressed={variant === v}
-              onClick={() => setVariant(v)}
-            >
-              {variantLabel(t, v)}
-            </button>
-          ))}
-        </div>
         <div className="segmented" role="group" aria-label={t('captions.formatAria')}>
           {(['srt', 'vtt'] as const).map((f) => (
             <button

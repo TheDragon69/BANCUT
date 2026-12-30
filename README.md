@@ -1,8 +1,6 @@
-# BANCUT — RU/EN profanity-aware dubbing & clean-version studio
+# BANCUT — RU/EN speech cleanup
 
-BANCUT detects Russian and English profanity in a video, lets a human reviewer turn each detected span into a dub/insert/clean-version decision, synthesizes the selected replacements with cache-aware parallel TTS, fits them into the original timing, and renders finished videos with the original video stream copied — plus audio stems, captions, and a QC report.
-
-The product is built for **compliant distribution**, not moderation evasion: an adult master with original audio, and edited/clean variants with mute, bleep, substitution, or timed dubbing for broad feeds. No obfuscation features (altered spellings, homoglyphs, mangled pronunciation) are implemented.
+BANCUT detects Russian and English profanity and removes detected speech from the soundtrack and captions. The local studio produces one final video. FFmpeg copies the original picture without adding a watermark or overlays. Watermarks already in the source picture are preserved.
 
 The long-term design and roadmap live in [PLAN.md](PLAN.md); what is implemented versus deferred is tracked in [STATUS.md](STATUS.md).
 
@@ -10,12 +8,12 @@ The long-term design and roadmap live in [PLAN.md](PLAN.md); what is implemented
 
 - **Span-level editing** — only detected spans are rewritten; the rest of the original performance, music, and ambience is preserved. Video is always streamed through with `-c:v copy`.
 - **Video-only upload** — selecting a file starts local transcription, detection and edit planning automatically.
-- **Three variants** — `edited` (dub + bleep/substitute/mute), `clean` (bleep/substitute/mute + cleaned captions), and `adult` (original streams copied bit-for-bit with original captions).
-- **Preflight checks** — replacement text, clean plan completeness, per-variant timing, voice consent/availability, TTS provider, and caption coverage — evaluated per variant and enforced before a render starts.
+- **One clean export.** New studio projects mute flagged intervals and omit those words from SRT/VTT captions. The audio cleanup setting also offers bleeps and clean substitutions.
+- **One Preflight panel.** Analysis coverage, audio timing, captions, metadata and applicable speech checks are evaluated for the final export.
 - **Timing fit, not brute force** — each span picks the first rate that fits (0% → +16% → +32% on final renders), then applies at most +10% pitch-preserving tempo stretch. Natural, short, fitted, and too-long spans are reported in QC.
 - **Content-hash caching & parallel synthesis** — audio prep, transcript parse, detection, and TTS takes are cached on disk by content; TTS spans synthesize in parallel and share takes for identical keys.
 - **Voices & consent records** — built-in SAPI (offline Windows), Edge Neural (network), and an offline placeholder tone fallback; custom voices and cloned/real voices require a valid consent record before approval and render.
-- **Review UI included** — a React + TypeScript studio (built to `web/dist` and served by FastAPI at `/`) with source player + waveform timeline, slot editor with phrase-bank candidates, preflight/render panel, QC viewer, captions preview, transcript browser, and voice/consent manager.
+- **Review UI included** — a React + TypeScript studio (built to `web/dist` and served by FastAPI at `/`) with source player + waveform timeline, clickable detection markers, preflight/render panel, QC viewer, captions preview, transcript browser, and voice/consent manager.
 - **Automated QC** — voice consent, video-copy verification, loudness (LUFS), true peak, duration drift, speech fit / first-candidate fit rate, provider warnings, edit-boundary click check, caption check, and optional back-ASR intelligibility.
 
 ## Start on Windows x64
@@ -71,22 +69,25 @@ Generate a synthetic 8-second H.264/AAC clip with an English + Russian SRT that 
 python scripts/make_demo_clip.py --out demo.mp4 --srt demo.srt
 ```
 
-Upload `demo.mp4` with `demo.srt` in the UI (or through `POST /api/projects`). The SRT contains three cues with four hits: `fucking`, `bitch` + `asshole`, and `хуйня`.
+Upload `demo.mp4`, then use the Transcript tab to upload `demo.srt`. The sample has four detections across three cues.
 
 ## Using the studio
 
-1. **Choose a video** — selecting the file starts upload and analysis. You can set the language hint or title before selection under Optional settings. The Transcript tab shows the automatically generated text and accepts corrections.
-2. **Review detections** — analysis produces detections (lemma, language, severity, confidence, reason) and groups them into editable spans ("slots"). Two hits in one cue (e.g. "bitch, asshole!") become one slot with both words masked.
-3. **Set decisions per slot** — edited action (`keep`, `mute`, `bleep`, `substitute`, `dub`, `insert`), clean action (`keep`, `mute`, `bleep`, `substitute`), replacement texts, optional phrase-bank candidates ranked by syllable/timing fit, optional voice, notes. Manual slots can be added for inserting extra lines and (manual slots only) retimed or deleted. Non-manual source text/timing is read-only.
-4. **Check the render settings** — fill in missing replacement text and check any assigned voices.
-5. **Render** — pick a variant (`edited`, `clean`, `adult`), quality (`draft` or `final`), and container (`auto`, `mp4`, `mov`, `webm`), then follow the job. Download the video, captions, stems, mix, and QC report when it finishes.
+1. **Choose a video.** Set an optional title or language hint before selecting the file. Transcription and analysis start automatically.
+2. **Check the timeline.** Select a marker to jump to the original audio at that time. The Transcript tab accepts corrected timings and wording. Captions previews the cleaned SRT and VTT.
+3. **Render video.** After Preflight is ready, select a format or leave it on Auto. The studio uses final quality. Detected speech is removed automatically, including older spans marked `keep`. Replacements containing flagged language also fall back to mute.
+4. **Save video as…** Choose a filename and folder on the completed render. Browsers without a file picker use normal downloads. Right-click the link and choose **Save link as…** to select a destination. Expand **Captions, audio & quality report** for the other files.
 
-### Variants, containers, and outputs
+The player always previews the original source. Detection depends on the accuracy of the transcript, word timings and lexicon.
+
+### API compatibility and output formats
+
+The studio only shows clean final renders. Existing scripts can still explicitly request the following outputs through the API. Omitting `variant` and `quality` selects `clean` and `final`.
 
 | Variant | Audio | Outputs |
 |---|---|---|
 | `edited` | Per-slot `action`: `dub`/`insert` synthesized, `bleep`/`mute`/`substitute` replace or mask the span, `keep` untouched. Original audio gets loudness-normalized. | `video`, `srt`, `vtt`, `stem_original`, `stem_inserts`, `mix`, `qc_json`, `qc_md` |
-| `clean` | Per-slot `clean_action` with the `clean_text`/candidate wording; captions are rewritten to the clean wording as well. | same as edited |
+| `clean` | Mute, bleep or clean substitution with matching captions. Kept detections and flagged replacements are muted. | same as edited |
 | `adult` | Original audio stream copied bit-for-bit; original captions kept. | `video`, `srt`, `vtt`, `qc_json`, `qc_md` (no audio stems/mix) |
 
 Because the video stream is copied, the container must be able to carry the source codec. `auto` picks `webm` for VP8/VP9/AV1 sources and `mp4` otherwise; asking for WebM with an H.264 source is rejected with an explanation. `draft` renders synthesize fewer alternate takes (skips the +16% take) for faster previews; `final` tries up to +32%.
@@ -129,7 +130,7 @@ All scripts honor `BANCUT_DATA_DIR`; smoke and benchmark default to a throwaway 
 python -m pytest -q
 ```
 
-The suite (99 tests) runs in an isolated temp data directory, wipes DB tables and cache directories between tests, and uses a generated 8-second clip plus the placeholder TTS provider where render determinism matters. Coverage includes profanity detection (RU/EN, morphology, homographs, phrasebank), transcript parsing/formatting, slot planning & approval hashes, content-hash caches, ASR adapter paths (mocked), captions, preflight items, timing fit/TTS cache/locking/voices, render QC pieces, text utils, and the HTTP API (uploads, validation, analysis artifacts, slot/manual-slot rules, approvals, consent lifecycle, full edited/clean/adult renders, downloads).
+The suite runs in an isolated temp data directory, wipes DB tables and cache directories between tests, and uses a generated 8-second clip plus the placeholder TTS provider where render determinism matters. Coverage includes profanity detection (RU/EN, morphology, homographs, phrasebank), transcript parsing/formatting, slot planning & approval hashes, content-hash caches, ASR adapter paths (mocked), captions, preflight items, timing fit/TTS cache/locking/voices, render QC pieces, text utils, and the HTTP API (uploads, validation, analysis artifacts, slot/manual-slot rules, approvals, consent lifecycle, full edited/clean/adult renders, downloads).
 
 ## Configuration
 
@@ -196,7 +197,7 @@ app/
   lexicons/        profanity_en.json, profanity_ru.json, phrasebank.json, voices.json
   tts_sapi.ps1     Windows SAPI synthesis helper
 scripts/           make_demo_clip.py, smoke.py, benchmark.py
-tests/             pytest suite (99 tests) with isolated temp state
+tests/             pytest suite with isolated temp state
 web/               React + TypeScript + Vite review UI (source in web/src, build in web/dist)
 data/              Runtime state (created on first use; ignored by VCS)
 PLAN.md            Product/architecture plan and roadmap
