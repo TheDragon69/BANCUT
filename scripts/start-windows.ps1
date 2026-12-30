@@ -1,0 +1,96 @@
+# Windows PowerShell 5.1+. Keep downloaded tools private to this checkout.
+param([switch]$SetupOnly)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
+$tools = Join-Path (Get-Location) '.bancut'
+[IO.Directory]::CreateDirectory($tools) | Out-Null
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+function Install-ArchiveTools($url, $sha256, $names) {
+    $file = Join-Path $tools ([IO.Path]::GetRandomFileName())
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $file
+        if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $sha256) {
+            throw "Download verification failed for $url"
+        }
+        $zip = [IO.Compression.ZipFile]::OpenRead($file)
+        try {
+            foreach ($name in $names) {
+                $entry = $zip.Entries | Where-Object Name -eq $name | Select-Object -First 1
+                if (!$entry) { throw "Missing $name in $url" }
+                $target = Join-Path $tools $name
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, "$target.tmp", $true)
+                Move-Item -LiteralPath "$target.tmp" -Destination $target -Force
+            }
+        } finally { $zip.Dispose() }
+    } finally {
+        if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
+    }
+}
+
+function Find-BancutTool($name) {
+    $local = Join-Path $tools $name
+    if (Test-Path -LiteralPath $local) { return $local }
+    return (Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+}
+
+function Test-MediaTool($path) {
+    if (!$path) { return $false }
+    try {
+        $version = & $path -version | Select-Object -First 1
+        return ($version -match 'version n?(\d+)\.' -and [int]$Matches[1] -ge 6)
+    } catch { return $false }
+}
+
+Write-Host 'BANCUT - checking local setup...'
+if (!(Test-Path -LiteralPath 'web\dist\index.html')) {
+    throw 'The bundled interface is missing. Extract the complete BANCUT folder including web\dist.'
+}
+
+$uv = Find-BancutTool 'uv.exe'
+if (!$uv) {
+    Write-Host 'Downloading uv for Windows x64...'
+    Install-ArchiveTools 'https://files.pythonhosted.org/packages/bf/58/06a44d31faa6c149eb8ff52b5f8788a1a7ab49a99600d648c49c96d0f53d/uv-0.14.0-py3-none-win_amd64.whl' 'bf2aa77b0798ddc74520593c4a89f37deca603761eec08a792587a934f42ecb3' @('uv.exe')
+    $uv = Join-Path $tools 'uv.exe'
+}
+
+$python = Join-Path $tools 'venv\Scripts\python.exe'
+if (!(Test-Path -LiteralPath $python)) {
+    Write-Host 'Setting up Python 3.12...'
+    & $uv venv --python 3.12 (Join-Path $tools 'venv')
+    if ($LASTEXITCODE) { throw 'Python setup failed. Check your internet connection.' }
+}
+
+Write-Host 'Checking Python packages and speech recognition...'
+& $uv pip install --python $python -r requirements.txt
+if ($LASTEXITCODE) { throw 'Could not install the Python packages.' }
+
+if (!$env:BANCUT_FFMPEG) { $env:BANCUT_FFMPEG = $env:DUBCUT_FFMPEG }
+if (!$env:BANCUT_FFPROBE) { $env:BANCUT_FFPROBE = $env:DUBCUT_FFPROBE }
+if (!$env:BANCUT_FFMPEG) { $env:BANCUT_FFMPEG = Find-BancutTool 'ffmpeg.exe' }
+if (!$env:BANCUT_FFPROBE) { $env:BANCUT_FFPROBE = Find-BancutTool 'ffprobe.exe' }
+if (!(Test-MediaTool $env:BANCUT_FFMPEG) -or !(Test-MediaTool $env:BANCUT_FFPROBE)) {
+    Write-Host 'Downloading FFmpeg and ffprobe...'
+    $url = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
+    $hash = (Invoke-RestMethod -Uri "$url.sha256").Trim().Split(' ')[0]
+    Install-ArchiveTools $url $hash @('ffmpeg.exe', 'ffprobe.exe')
+    $env:BANCUT_FFMPEG = Join-Path $tools 'ffmpeg.exe'
+    $env:BANCUT_FFPROBE = Join-Path $tools 'ffprobe.exe'
+    if (!(Test-MediaTool $env:BANCUT_FFMPEG) -or !(Test-MediaTool $env:BANCUT_FFPROBE)) {
+        throw 'FFmpeg or ffprobe could not start.'
+    }
+}
+
+if ($SetupOnly) { return }
+# Store Hub metadata beside the local model on machines with a restricted profile.
+if (!$env:HF_HOME) {
+    $data = $env:BANCUT_DATA_DIR
+    if (!$data) { $data = $env:DUBCUT_DATA_DIR }
+    if (!$data) { $data = Join-Path (Get-Location) 'data' }
+    $env:HF_HOME = Join-Path $data 'cache\huggingface'
+}
+if (!$env:HF_HUB_DOWNLOAD_TIMEOUT) { $env:HF_HUB_DOWNLOAD_TIMEOUT = '120' }
+& $python -m scripts.launch
+exit $LASTEXITCODE
