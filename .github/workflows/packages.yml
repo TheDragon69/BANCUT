@@ -1,7 +1,7 @@
 name: Build BANCUT packages
 on:
   push:
-    branches: [release/v0.1.1]
+    branches: [build/v0.1.1-macos]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-24.04, macos-latest]
+        os: [macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
