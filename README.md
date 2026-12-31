@@ -6,7 +6,7 @@ BANCUT is a local video editor that detects profanity in Russian and English spe
 
 You get one video and separate SRT and WebVTT subtitles. By default, FFmpeg copies the picture without re-encoding it. BANCUT adds no watermark or overlays. Graphics already in the video stay visible.
 
-**BANCUT 0.3.0 opens in its own desktop window.** Before upgrading, finish active jobs and stop the old server with Ctrl+C. Projects and caches need no conversion.
+**BANCUT 0.3.0 opens in its own window.** Choose [Windows](#windows) or [Linux](#linux) to get started. Once the studio opens, [clean your first video](#clean-your-first-video).
 
 ## Download v0.3.0
 
@@ -22,13 +22,22 @@ You get one video and separate SRT and WebVTT subtitles. By default, FFmpeg copi
 
 ### Windows
 
-Run the EXE and open **BANCUT** from Start. For the ZIP, extract the full folder to a writable location and double-click **BANCUT.exe**. Keep `scripts` and `web/dist` beside it. The launcher installs missing uv and FFmpeg tools under `.bancut/` and uses Python 3.12. Microsoft Edge WebView2 Runtime is required.
+- **Installer.** Run `BANCUT-0.3.0-Windows-x64-Setup.exe`, then open **BANCUT** from Start.
+- **ZIP.** Extract the whole folder to a writable location. Double-click **BANCUT.exe** inside it. Keep the application files together.
+
+Both editions require Microsoft Edge WebView2 Runtime. Setup uses Python 3.12 and downloads missing uv and FFmpeg tools into `.bancut/`. If startup fails, check `.bancut/desktop.log` beside the executable.
 
 ### Linux
 
-**ZIP and tar.gz** contain the complete `BANCUT/` folder. Choose x64 (amd64) or ARM64 (aarch64). Install the [Linux system dependencies](#run-from-source), including FFmpeg and WebKitGTK. Extract the whole folder to a new location. Open it and double-click **BANCUT**, the executable without an extension. Keep `app/`, `scripts/`, `web/` and `requirements.txt` beside it. If needed, allow execution in file properties or run `chmod +x BANCUT` and `./BANCUT` inside the folder.
+**ZIP or tar.gz.** Choose x64 for `x86_64` or ARM64 for `aarch64`. Run `uname -m` if unsure. On Ubuntu 24.04, install the system dependencies once.
 
-**DEB** installs the same folder under `/opt/BANCUT`, resolves dependencies through APT and adds a menu entry. On Ubuntu 24.04, run the following in the download directory, then open BANCUT from the applications menu or run `bancut`.
+```sh
+sudo apt install bash curl unzip ca-certificates libgomp1 libx11-6 ffmpeg python3 python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+```
+
+Extract the entire archive into a fresh directory. Open the `BANCUT/` folder and double-click **BANCUT**. Keep `app/`, `scripts/`, `web/` and `requirements.txt` beside the executable. If the file manager removed execute permission, open a terminal in that folder and run `chmod +x BANCUT`, then `./BANCUT`.
+
+**DEB** installs the same folder under `/opt/BANCUT`, resolves dependencies through APT and adds a menu entry. Choose the file matching `dpkg --print-architecture`. On Ubuntu 24.04, run the following in the download directory, then open BANCUT from the applications menu or run `bancut`.
 
 ```sh
 sudo apt install "./bancut_0.3.0-1_$(dpkg --print-architecture).deb"
@@ -36,9 +45,11 @@ sudo apt install "./bancut_0.3.0-1_$(dpkg --print-architecture).deb"
 
 The desktop launch check runs on x64. ARM64 packages are cross-compiled and checked for matching contents. Native ARM64 startup remains untested.
 
-### Start and stop the studio
+### Upgrading and closing the app
 
-The studio opens in a desktop window. Wait for imports and exports to finish, then close the window to stop the local service. It uses the first free loopback port from 8000 through 8009.
+Wait for imports and exports to finish, then close the studio window. When upgrading from the browser version, stop the old server with Ctrl+C in its terminal. Projects and caches need no conversion. If you extract the Windows ZIP into a new folder, set `BANCUT_DATA_DIR` to your previous `data` directory before launching to reopen your library.
+
+Closing the window stops the local service. It uses the first free loopback port from 8000 through 8009.
 
 ## Clean your first video
 
@@ -57,7 +68,7 @@ Detection depends on transcription accuracy, timing and vocabulary. Listen to th
 
 ### Long recordings
 
-Restart BANCUT after upgrading to v0.3.0. Select the downloaded MP4 as usual. The studio saves one project copy and transcribes in ten-minute sections. Since v0.1.1, uploads have no default size limit. If you set `BANCUT_MAX_UPLOAD_MB`, set it to `0` before launch to disable that limit.
+The studio saves one project copy and transcribes in ten-minute sections. Since v0.1.1, uploads have no default size limit. If you set `BANCUT_MAX_UPLOAD_MB`, set it to `0` before launch to disable that limit.
 
 For six hours with gradual mute, allow space for the project copy plus about 9 GB for analysis and audio files, and room for the exported video at the destination. Use drives that support files over 4 GiB. Check the marked words before sharing.
 
@@ -68,7 +79,7 @@ For six hours with gradual mute, allow space for the project copy plus about 9 G
 - **Clear Cache** permanently deletes **all projects**, including those hidden by search, and empties the entire BANCUT cache. This removes imported copies, transcripts, internal renders, reports and job history.
 - The trash button beside a project deletes its files, job history and cache entries. Shared entries stay until the last project using them is deleted. Some older cache entries lack ownership information and may need to be regenerated.
 - The studio saves the video in your chosen folder. Deleting the project leaves that export intact. Back up any captions, audio and quality reports you need before deleting a project.
-- Default project data lives in `data/` for Windows and source checkouts and in `~/.local/share/bancut/data` for Linux packages (unless `XDG_DATA_HOME` is set). Set `BANCUT_DATA_DIR` before launch to change it.
+- Windows stores projects in `data/` beside the application. The Linux launcher uses `$XDG_DATA_HOME/bancut/data` or `~/.local/share/bancut/data`. Set `BANCUT_DATA_DIR` before launch to choose another location.
 - Speech recognition runs locally. Edge voices send replacement text to an online service. Automatic voice selection can use Edge. Windows SAPI voices work locally when installed. The placeholder produces test tones. Voices marked as requiring consent need a valid record.
 - Use media you have permission to edit. Keep the studio on localhost. It has no user authentication.
 
@@ -86,10 +97,9 @@ Uploads now compute the cache key while saving. Identical imports can share reco
 
 **Windows x64.** Double-click [BANCUT.exe](BANCUT.exe) in the writable checkout. Keep the whole folder together. The unsigned launcher runs setup in the background and opens the studio using Microsoft Edge WebView2 Runtime. First setup and model downloads need internet access. Check `.bancut/desktop.log` if startup fails. To rebuild the launcher, run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1` from the repository root.
 
-**Linux.** On Ubuntu 24.04 with a graphical desktop, run from the repository root. The launcher sets up Python 3.12 for processing and uses system Python for the GTK window.
+**Linux.** Install the [archive dependencies](#linux), then run this command from the repository root in an Ubuntu 24.04 desktop session.
 
 ```sh
-sudo apt install bash curl unzip ca-certificates libgomp1 libx11-6 ffmpeg python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
 bash scripts/start-linux.sh
 ```
 
