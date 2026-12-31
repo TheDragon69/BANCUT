@@ -53,7 +53,7 @@ const en = {
   'player.previous': 'Previous detection',
   'player.next': 'Next detection',
   'player.fullscreen': 'Full screen',
-  'player.unsupported': 'This browser can’t play the source. Try another browser or convert the video before importing.',
+  'player.unsupported': 'The player can’t open this source. Convert the video to a supported format before importing.',
   'render.history': 'Export history',
   'render.autosave': 'Changes save automatically for this project.',
   'render.clean': 'Clean export',
@@ -390,7 +390,7 @@ const en = {
   'job.writingCaptions': 'Writing captions',
   'job.runningQc': 'Running QC',
   'job.doneQc': ({ overall }) => `Done — QC ${overall}`,
-  'warn.noAsr': "Speech recognition is missing. Run BANCUT.bat to install it, then retry analysis.",
+  'warn.noAsr': "Speech recognition is missing. Restart BANCUT to install it, then retry analysis.",
   'warn.noMatches':
     'No RU/EN profanity matched the lexicon in this transcript.',
 
@@ -545,7 +545,7 @@ const ru: Record<TranslationKey, Entry> = {
   'player.previous': 'Предыдущая отметка',
   'player.next': 'Следующая отметка',
   'player.fullscreen': 'На весь экран',
-  'player.unsupported': 'Браузер не может воспроизвести исходник. Смените браузер или конвертируйте видео перед импортом.',
+  'player.unsupported': 'Проигрыватель не может открыть исходник. Перед импортом преобразуйте видео в поддерживаемый формат.',
   'render.history': 'История экспорта',
   'render.autosave': 'Изменения сохраняются в проекте автоматически.',
   'render.clean': 'Экспорт без мата',
@@ -891,7 +891,7 @@ const ru: Record<TranslationKey, Entry> = {
   'job.writingCaptions': 'Запись субтитров',
   'job.runningQc': 'Запуск QC',
   'job.doneQc': ({ overall }) => `Готово — QC: ${overall}`,
-  'warn.noAsr': "Модуль распознавания речи не установлен. Запустите BANCUT.bat и повторите анализ.",
+  'warn.noAsr': "Модуль распознавания речи не установлен. Перезапустите BANCUT и повторите анализ.",
   'warn.noMatches':
     'В этом транскрипте не найдено русского или английского мата по словарю.',
 

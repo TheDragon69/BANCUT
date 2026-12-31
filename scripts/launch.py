@@ -1,62 +1,83 @@
-"""Start the local studio, or reopen a running instance."""
-import http.client
-import json
+"""Run one local API for the lifetime of the desktop window."""
 import os
 import socket
-import webbrowser
+import subprocess
+import sys
+import threading
+import time
+from contextlib import contextmanager
 
 import uvicorn
+
+from app import config
 
 HOST = "127.0.0.1"
 
 
-def show_studio(port: int) -> None:
-    url = f"http://{HOST}:{port}/"
-    print(f"BANCUT is ready at {url}", flush=True)
-    if not os.environ.get("BANCUT_NO_BROWSER"):
-        webbrowser.open(url)
+@contextmanager
+def lock_library(directory):
+    # Keep the file in place. The OS releases its lock even after a crash.
+    with (directory / "desktop.lock").open("a+b") as handle:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise RuntimeError("BANCUT is already using this library. Check for an open window or finishing jobs.") from exc
+        yield
 
 
-def already_running(port: int) -> bool:
-    connection = http.client.HTTPConnection(HOST, port, timeout=1)
-    try:
-        connection.request("GET", "/openapi.json")
-        response = connection.getresponse()
-        if response.status != 200:
-            return False
-        schema = json.loads(response.read(2_000_000))
-        return isinstance(schema, dict) and schema.get("info", {}).get("title") == "BANCUT"
-    except (OSError, http.client.HTTPException, ValueError, AttributeError):
-        return False
-    finally:
-        connection.close()
-
-
-class StudioServer(uvicorn.Server):
-    async def startup(self, sockets=None):
-        await super().startup(sockets=sockets)
-        if self.started:
-            print("Keep this window open. Press Ctrl+C to stop BANCUT.")
-            show_studio(self.config.port)
-
-
-def main() -> None:
-    for port in range(8000, 8010):
-        with socket.socket() as listener:
+@contextmanager
+def studio():
+    with socket.socket() as listener:
+        for port in range(8000, 8010):
             try:
                 listener.bind((HOST, port))
+                break
             except OSError:
-                if already_running(port):
-                    show_studio(port)
-                    return
                 continue
-            server = StudioServer(uvicorn.Config("app.main:app", host=HOST, port=port))
-            server.run(sockets=[listener])
-            if not server.started:
-                raise SystemExit("BANCUT could not start.")
-            return
-    raise SystemExit("Ports 8000-8009 are busy. Close an unused server and try again.")
+        else:
+            raise RuntimeError("Ports 8000-8009 are busy.")
+        server = uvicorn.Server(uvicorn.Config("app.main:app", host=HOST, port=port, access_log=False))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        try:
+            while not server.started:
+                if not thread.is_alive():
+                    raise RuntimeError("BANCUT could not start its local service.")
+                time.sleep(0.05)
+            yield f"http://{HOST}:{port}/"
+        finally:
+            server.should_exit = True
+            thread.join()
+
+
+def main():
+    from app.jobs import manager
+
+    with lock_library(config.DATA_DIR):
+        try:
+            with studio() as url:
+                profile = str(config.DATA_DIR / "desktop")
+                if os.environ.get("BANCUT_NO_BROWSER"):
+                    print(url, flush=True)
+                    threading.Event().wait()
+                elif sys.platform == "linux":
+                    # GTK bindings belong to the distribution's Python.
+                    subprocess.run([os.environ["BANCUT_GTK_PYTHON"], "-m", "scripts.window", url, profile], check=True)
+                else:
+                    from scripts.window import show
+                    show(url, profile)
+        finally:
+            manager.shutdown()
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

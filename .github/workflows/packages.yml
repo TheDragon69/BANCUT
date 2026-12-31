@@ -1,7 +1,8 @@
 name: Build BANCUT packages
 on:
+  workflow_dispatch:
   push:
-    tags: [v0.2.1]
+    tags: [v0.3.0]
 permissions:
   contents: read
 jobs:
@@ -21,12 +22,14 @@ jobs:
           mkdir -p BANCUT/web BANCUT/scripts out
           cp -R app requirements.txt README.md README.ru.md MASTER.md BANCUT/
           cp -R web/dist BANCUT/web/
-          cp scripts/{__init__,launch}.py BANCUT/scripts/
+          cp scripts/{__init__.py,launch.py,window.py,bancut.ico} BANCUT/scripts/
       - if: runner.os == 'Windows'
         run: |
-          Copy-Item BANCUT.bat BANCUT/
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
+          if ($LASTEXITCODE) { throw 'Launcher build failed' }
+          Copy-Item BANCUT.exe BANCUT/
           Copy-Item scripts/start-windows.ps1 BANCUT/scripts/
-          Compress-Archive BANCUT out/BANCUT-0.2.1-Windows-x64.zip
+          Compress-Archive BANCUT out/BANCUT-0.3.0-Windows-x64.zip
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging/setup.iss
           if ($LASTEXITCODE) { throw 'Compiler failed' }
           $exe = Get-ChildItem out/*.exe
@@ -40,7 +43,14 @@ jobs:
             if ($attempt -eq 3) { throw 'Setup failed' }
             Start-Sleep -Seconds (10 * $attempt)
           }
-          .\.bancut\venv\Scripts\python.exe -c "import tkinter, faster_whisper, app.main; assert app.main.app.version == '0.2.1'"
+          .\.bancut\venv\Scripts\python.exe -c "import webview, tkinter, faster_whisper, app.main; assert app.main.app.version == '0.3.0'"
+          if ($LASTEXITCODE) { throw 'Import check failed' }
+          $env:BANCUT_DESKTOP_SMOKE = '1'
+          $desktop = Start-Process .\BANCUT.exe -PassThru
+          if (!$desktop.WaitForExit(90000) -or $desktop.ExitCode) {
+            Get-Content .bancut/desktop.log
+            throw 'Desktop check failed'
+          }
       - if: runner.os != 'Windows'
         run: |
           cp packaging/BANCUT.command BANCUT/
@@ -50,27 +60,39 @@ jobs:
         run: |
           cp packaging/install.sh BANCUT/
           chmod 755 BANCUT/install.sh
-          zip -qr out/BANCUT-0.2.1-Linux.zip BANCUT
-          tar czf out/BANCUT-0.2.1-Linux.tar.gz BANCUT
-          mkdir -p deb/DEBIAN deb/opt deb/usr/bin
+          zip -qr out/BANCUT-0.3.0-Linux.zip BANCUT
+          tar czf out/BANCUT-0.3.0-Linux.tar.gz BANCUT
+          mkdir -p deb/DEBIAN deb/opt deb/usr/bin deb/usr/share/applications
+          cat > deb/usr/share/applications/bancut.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=BANCUT
+          Exec=/usr/bin/bancut
+          Icon=/opt/BANCUT/scripts/bancut.ico
+          Terminal=false
+          Categories=AudioVideo;Video;
+          EOF
           cp -R BANCUT deb/opt/
           printf '%s\n' '#!/bin/sh' 'exec /opt/BANCUT/BANCUT.command "$@"' > deb/usr/bin/bancut
           chmod 755 deb/usr/bin/bancut
           cat > deb/DEBIAN/control <<'EOF'
           Package: bancut
-          Version: 0.2.1
+          Version: 0.3.0
           Architecture: all
           Maintainer: BANCUT <TheDragon69@users.noreply.github.com>
-          Depends: bash, curl, unzip, ca-certificates, ffmpeg (>= 6), libgomp1, libx11-6
+          Depends: bash, curl, unzip, ca-certificates, ffmpeg (>= 6), libgomp1, libx11-6, python3-gi, python3-gi-cairo, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, gstreamer1.0-libav, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad
           Description: Local Russian and English video speech cleanup studio
           EOF
-          dpkg-deb --root-owner-group -b deb out/bancut_0.2.1_all.deb
+          dpkg-deb --root-owner-group -b deb out/bancut_0.3.0_all.deb
           sudo apt-get update -qq
           sudo apt-get install -y ./out/*.deb
           bancut --setup-only
-          test "$(dpkg-query -W -f='${Version}' bancut)" = 0.2.1
+          test "$(dpkg-query -W -f='${Version}' bancut)" = 0.3.0
           ./BANCUT/install.sh
           ~/.local/bin/bancut --setup-only
+          test -f ~/.local/share/applications/bancut.desktop
+          sudo apt-get install -y xvfb xauth
+          BANCUT_DESKTOP_SMOKE=1 timeout 90 xvfb-run -a bancut
       - uses: actions/upload-artifact@v4
         with:
           name: BANCUT-${{ runner.os }}

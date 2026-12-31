@@ -51,6 +51,7 @@ def sapi_installed_voices(refresh: bool = False) -> list[str]:
             proc = subprocess.run(
                 [config.POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", script],
                 capture_output=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 timeout=30,
             )
             if proc.returncode == 0:

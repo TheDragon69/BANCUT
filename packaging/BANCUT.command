@@ -1,6 +1,7 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
+if [ ! -f requirements.txt ] && [ -f ../scripts/launch.py ]; then cd ..; fi
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 base="${XDG_DATA_HOME:-$HOME/.local/share}/bancut"
 if [ "$(uname)" = Darwin ]; then base="$HOME/Library/Application Support/BANCUT"; fi
@@ -47,5 +48,13 @@ if [ ! -x "$python" ]; then
 fi
 "$uv" pip install --python "$python" -r requirements.txt
 "$python" -c 'import tkinter, faster_whisper, app.main'
+if [ "$(uname)" = Linux ] && [ -z "${BANCUT_NO_BROWSER:-}" ]; then
+  export BANCUT_GTK_PYTHON="$base/gtk/bin/python"
+  if [ ! -x "$BANCUT_GTK_PYTHON" ]; then
+    "$uv" venv --system-site-packages --python /usr/bin/python3 "$base/gtk"
+  fi
+  "$uv" pip install --python "$BANCUT_GTK_PYTHON" pywebview==6.2.1
+  "$BANCUT_GTK_PYTHON" -c 'import gi, webview; gi.require_version("Gtk", "3.0"); gi.require_version("WebKit2", "4.1"); from gi.repository import Gtk, WebKit2'
+fi
 if [ "${1:-}" = --setup-only ]; then exit 0; fi
 exec "$python" -m scripts.launch

@@ -1,38 +1,40 @@
 # BANCUT
 
-**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.2.1) · [Project handbook](MASTER.md)
+**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.3.0) · [Project handbook](MASTER.md)
 
-BANCUT is a local video editor that detects profanity in Russian and English speech. It opens in your browser, transcribes a video and marks words on a timeline. By default, it fades those words to silence and removes them from the exported subtitles.
+BANCUT is a local video editor that detects profanity in Russian and English speech. It transcribes a video and marks words on a timeline. By default, it fades those words to silence and removes them from the exported subtitles.
 
 You get one video and separate SRT and WebVTT subtitles. By default, FFmpeg copies the picture without re-encoding it. BANCUT adds no watermark or overlays. Graphics already in the video stay visible.
 
-## Download v0.2.1
+**BANCUT 0.3.0 opens in its own desktop window.** Before upgrading, finish active jobs and stop the old server with Ctrl+C. Projects and caches need no conversion.
+
+## Download v0.3.0
 
 | System | Installer | Archive |
 |---|---|---|
-| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.1/BANCUT-0.2.1-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.1/BANCUT-0.2.1-Windows-x64.zip) |
-| Linux | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.1/bancut_0.2.1_all.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.1/BANCUT-0.2.1-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.1/BANCUT-0.2.1-Linux.zip) |
+| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Windows-x64.zip) |
+| Linux | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/bancut_0.3.0_all.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Linux.zip) |
 
 **First launch requires internet access.** The launcher sets up Python and its dependencies. The first transcription downloads the speech model. The Windows installer is unsigned. Your operating system may warn you or block installation.
 
 ### Windows
 
-Run the EXE and open **BANCUT** from Start. For the ZIP, extract the full folder to a writable location and double-click **BANCUT.bat**. Keep `scripts` and `web/dist` beside it. The launcher installs missing uv and FFmpeg tools under `.bancut/` and uses Python 3.12.
+Run the EXE and open **BANCUT** from Start. For the ZIP, extract the full folder to a writable location and double-click **BANCUT.exe**. Keep `scripts` and `web/dist` beside it. The launcher installs missing uv and FFmpeg tools under `.bancut/` and uses Python 3.12. Microsoft Edge WebView2 Runtime is required.
 
 ### Linux
 
 On Ubuntu 24.04 or a compatible system, open a terminal in the folder containing the DEB and run the following commands.
 
 ```sh
-sudo apt install ./bancut_0.2.1_all.deb
+sudo apt install ./bancut_0.3.0_all.deb
 bancut
 ```
 
-For the tar.gz or ZIP, install Bash, curl, unzip, CA certificates, libgomp, X11 libraries and FFmpeg 6+ with ffprobe. Extract the archive and open a terminal in its `BANCUT` folder. Run `sh install.sh`, then `~/.local/bin/bancut`. To launch directly from that folder, use `bash BANCUT.command`.
+For tar.gz or ZIP, install the dependencies in the [Linux source instructions](#run-from-source). Run `sh install.sh` inside the extracted BANCUT folder. Open BANCUT from the applications menu or run `~/.local/bin/bancut`.
 
 ### Start and stop the studio
 
-Keep the terminal open. If the browser does not open automatically, visit the address printed there. The launcher uses the first available local port from 8000 through 8009. Press **Ctrl+C** in the terminal to stop the server after your jobs finish.
+The studio opens in a desktop window. Wait for imports and exports to finish, then close the window to stop the local service. It uses the first free loopback port from 8000 through 8009.
 
 ## Clean your first video
 
@@ -51,7 +53,7 @@ Detection depends on transcription accuracy, timing and vocabulary. Listen to th
 
 ### Long recordings
 
-Restart BANCUT after upgrading to v0.2.1 and refresh the studio. Select the downloaded MP4 as usual. The studio saves one project copy and transcribes in ten-minute sections. Since v0.1.1, uploads have no default size limit. If you set `BANCUT_MAX_UPLOAD_MB`, set it to `0` before launch to disable that limit.
+Restart BANCUT after upgrading to v0.3.0. Select the downloaded MP4 as usual. The studio saves one project copy and transcribes in ten-minute sections. Since v0.1.1, uploads have no default size limit. If you set `BANCUT_MAX_UPLOAD_MB`, set it to `0` before launch to disable that limit.
 
 For six hours with gradual mute, allow space for the project copy plus about 9 GB for analysis and audio files, and room for the exported video at the destination. Use drives that support files over 4 GiB. Check the marked words before sharing.
 
@@ -68,7 +70,7 @@ For six hours with gradual mute, allow space for the project copy plus about 9 G
 
 ### GPU transcription and rendering
 
-After current jobs finish, restart BANCUT and refresh the studio. BANCUT tries NVIDIA CUDA for speech recognition and falls back to CPU if unavailable. On Windows, `BANCUT.bat` installs cuBLAS in its private environment when it detects a CUDA device. For manual Windows setup, run `python -m pip install nvidia-cublas-cu12` in the same environment. On Linux, make the [GPU libraries](https://github.com/SYSTRAN/faster-whisper#gpu) available before starting Python.
+After current jobs finish, restart BANCUT. BANCUT tries NVIDIA CUDA for speech recognition and falls back to CPU if unavailable. On Windows, the launcher installs cuBLAS in its private environment when it detects a CUDA device. For manual Windows setup, run `python -m pip install nvidia-cublas-cu12` in the same environment. On Linux, make the [GPU libraries](https://github.com/SYSTRAN/faster-whisper#gpu) available before starting Python.
 
 The progress banner shows **GPU (CUDA)** or **CPU** and the current section. **Transcript** shows the device used to generate new transcripts and identifies cached results. Changing the device keeps existing transcripts. Audio extraction, text filtering, caption formatting and mixing still use the CPU. Set `BANCUT_WHISPER_DEVICE` before launch to `cpu` to skip GPU setup or `cuda` to require CUDA. The default is `auto`.
 
@@ -78,14 +80,18 @@ Uploads now compute the cache key while saving. Identical imports can share reco
 
 ## Run from source
 
-Use a local desktop, Python 3.12 with Tkinter for the Save As dialog, and FFmpeg 6+ with ffprobe on `PATH`. On Windows x64, you can use [BANCUT.bat](BANCUT.bat). For manual setup, run the following from the repository root in an activated virtual environment.
+**Windows x64.** Double-click [BANCUT.exe](BANCUT.exe) in the writable checkout. Keep the whole folder together. The unsigned launcher runs setup in the background and opens the studio using Microsoft Edge WebView2 Runtime. First setup and model downloads need internet access. Check `.bancut/desktop.log` if startup fails. To rebuild the launcher, run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1` from the repository root.
+
+**Linux.** On Ubuntu 24.04 with a graphical desktop, run from the repository root. The launcher sets up Python 3.12 for processing and uses system Python for the GTK window.
 
 ```sh
-python -m pip install -r requirements.txt
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+sudo apt install bash curl unzip ca-certificates libgomp1 libx11-6 ffmpeg python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+bash packaging/BANCUT.command
 ```
 
-Open the [studio](http://127.0.0.1:8000/) or [interactive API](http://127.0.0.1:8000/docs). The studio exports final clean videos. Scripts can also request `edited` or `adult` variants through the [render API](MASTER.md#render-contract).
+Close the window to stop the local service. Wait for imports and exports to finish first. Stop any previous server before opening the same library. Projects and caches need no conversion. Desktop language preferences are separate from the browser. Playback depends on the system codecs.
+
+For API development with Python 3.12, Tkinter and FFmpeg 6+ with ffprobe on PATH, run `python -m pip install -r requirements.txt` in a virtual environment and `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`. The [interactive API](http://127.0.0.1:8000/docs) includes the [render variants](MASTER.md#render-contract).
 
 ### Try a sample
 

@@ -120,7 +120,7 @@ def _load_or_create_transcript(
             transcript = json.loads(data)
         else:
             if not asr.asr_available():
-                raise RuntimeError("Speech recognition is missing. Run BANCUT.bat to install it, then retry analysis.")
+                raise RuntimeError("Speech recognition is missing. Restart BANCUT to install it, then retry analysis.")
             transcript = asr.transcribe(str(analysis_wav), project.language_hint, progress_cb=report_window)
             transcript["language_hint"] = project.language_hint
             data = json.dumps(transcript, ensure_ascii=False, separators=(",", ":")).encode()

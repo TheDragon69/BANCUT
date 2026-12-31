@@ -156,6 +156,7 @@ def compute_waveform(src: str | Path, buckets: int = 480) -> list[float]:
         [config.FFMPEG, "-hide_banner", "-nostdin", "-v", "error", "-i", str(src), "-vn", "-map", "0:a:0",
          "-ac", "1", "-ar", "4000", "-f", "f32le", "-"],
         capture_output=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         timeout=300,
     )
     if proc.returncode != 0 or not proc.stdout:

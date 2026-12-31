@@ -21,6 +21,10 @@ class JobManager:
         self._futures: dict[str, Future] = {}
         self._lock = threading.Lock()
 
+    def shutdown(self) -> None:
+        """Finish submitted work before releasing the desktop library lock."""
+        self._executor.shutdown(wait=True)
+
     # ------------------------------------------------------------ introspection
     def active_for_project(self, project_id: str, job_type: str | None = None) -> bool:
         with self._lock:

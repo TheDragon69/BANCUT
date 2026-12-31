@@ -1,14 +1,14 @@
 # BANCUT project handbook
 
-[English guide](README.md) · [Руководство на русском](README.ru.md) · [Release v0.2.1](https://github.com/TheDragon69/BANCUT/releases/tag/v0.2.1)
+[English guide](README.md) · [Руководство на русском](README.ru.md) · [Release v0.3.0](https://github.com/TheDragon69/BANCUT/releases/tag/v0.3.0)
 
-**Reviewed 2026-12-31** for v0.2.0, which includes the redesigned studio, faster subtitle import, CUDA transcription and optional NVENC export. This is the single record of product decisions, implementation status, engineering reference, measurements, roadmap and change history.
+**Reviewed 2026-12-31** for v0.3.0. The v0.2.0 baseline includes the redesigned studio, faster subtitle import, CUDA transcription and optional NVENC export. This is the single record of product decisions, implementation status, engineering reference, measurements, roadmap and change history.
 
 [Current scope](#current-scope) · [Pipeline](#pipeline) · [Render contract](#render-contract) · [Configuration](#configuration) · [API](#api-overview) · [Source map](#project-layout) · [Verification](#verification) · [Roadmap](#roadmap) · [History](#change-history)
 
 ## Current scope
 
-BANCUT is a local desktop workflow served in a browser. It identifies Russian and English profanity in a video, edits the soundtrack at detected times and produces a video plus separate captions and quality reports. The studio offers one final clean export. The API also supports existing editing and original-audio workflows.
+BANCUT is a local video editor. Version 0.3.0 opens a desktop window. Published v0.2.1 packages still open a browser. It identifies Russian and English profanity in a video, edits the soundtrack at detected times and produces a video plus separate captions and quality reports. The studio offers one final clean export. The API also supports existing editing and original-audio workflows.
 
 | Area | Shipped | Boundary |
 |---|---|---|
@@ -17,7 +17,15 @@ BANCUT is a local desktop workflow served in a browser. It identifies Russian an
 | Cleanup | Per-word gradual mute, bleep or synthesized substitution | Recognition and timestamps can be wrong. Muted edges can remain recognizable. |
 | Delivery | Local Save As, render history, audio files, SRT/VTT, JSON and Markdown QC | By default the selected container must support the copied video codec. v0.2.0 also offers H.264 NVENC for MP4/MOV. |
 | Runtime | FastAPI, SQLite, local files, a thread pool and a React/TypeScript interface | Single machine, no accounts or distributed job recovery. Keep the service on loopback. |
-| Distribution | Windows x64 EXE and ZIP, Linux DEB, tar.gz and ZIP | Online setup. The Windows installer is unsigned. No macOS package for v0.2.0. |
+| Distribution | Windows x64 EXE and ZIP, Linux DEB, tar.gz and ZIP | Online setup. The Windows installer is unsigned. No macOS package for v0.3.0. |
+
+### Desktop launch (v0.3.0)
+
+Windows x64 uses [BANCUT.exe](BANCUT.exe), a console-free WinForms launcher built from [Launcher.cs](packaging/Launcher.cs) with [build-windows.ps1](scripts/build-windows.ps1). Keep the executable in the writable application folder. It shows setup progress, runs the existing PowerShell dependency checks in the background and records diagnostics in `.bancut/desktop.log`. The ZIP includes the executable and the installer points Start at it. WebView2 Runtime is required. The executable is unsigned and first setup still requires internet.
+
+On Linux the DEB and archive installer add a BANCUT application menu entry. The [source commands](README.md#run-from-source) install GTK, WebKitGTK 4.1 and GStreamer dependencies. A separate environment based on system Python exposes the distribution's GTK bindings while the API keeps its managed Python 3.12 environment. The Linux window runs as a child process.
+
+Both use pywebview with downloads enabled, loading the bundled React studio after Uvicorn starts on a free loopback port from 8000 through 8009. One desktop process locks each data directory. Close older browser servers manually before switching. Window closure stops the API and waits for submitted jobs before releasing the lock. Wait for transfers and jobs before closing. Desktop preferences live under the data directory in `desktop/` and can vary by port. Existing projects and cache paths are unchanged. The local API still has no authentication.
 
 ### Release baseline
 
@@ -31,8 +39,8 @@ For a new release, check the app and UI versions, rebuild the tracked UI if need
 
 ## Pipeline
 
-1. **Import.** The server validates file size and extension, probes streams with ffprobe and stores a project copy. Accepted video extensions are `.mp4`, `.mov`, `.m4v`, `.webm`, `.mkv`, `.avi`, `.ts`, `.flv`, `.wmv` and `.mpg`/`.mpeg`. Codec support still depends on FFmpeg and browser playback.
-2. **Transcribe.** Extract 16 kHz mono audio. Use an uploaded transcript or run faster-whisper with voice activity detection, word timestamps and beam size 5. Speech language accepts `auto`, `ru` or `en`. The browser remembers the interface language separately. SRT, WebVTT and timed JSON cues, segments or words are supported. A `.txt` file needs recognizable timed content. Cue-only input yields estimated word times.
+1. **Import.** The server validates file size and extension, probes streams with ffprobe and stores a project copy. Accepted video extensions are `.mp4`, `.mov`, `.m4v`, `.webm`, `.mkv`, `.avi`, `.ts`, `.flv`, `.wmv` and `.mpg`/`.mpeg`. Codec support still depends on FFmpeg and the embedded player.
+2. **Transcribe.** Extract 16 kHz mono audio. Use an uploaded transcript or run faster-whisper with voice activity detection, word timestamps and beam size 5. Speech language accepts `auto`, `ru` or `en`. The studio remembers the interface language separately. SRT, WebVTT and timed JSON cues, segments or words are supported. A `.txt` file needs recognizable timed content. Cue-only input yields estimated word times.
 3. **Detect and plan.** English and Russian lexicons, Russian morphology via pymorphy3, phrase and homograph rules yield detections with confidence, severity and reasons. The planner groups detections into timed slots, reconstructs clean text and ranks starter phrases by fit and intensity. Reanalysis can carry matching decisions forward. Changing the project cleanup default updates nonmanual slots still using the previous default.
 4. **Review.** Selecting a marker seeks to the source. Uploading a corrected transcript reruns analysis. Preflight evaluates metadata, analysis coverage, timing, captions, replacement text, provider availability and consent as applicable. A failure blocks the affected variant. Warnings remain visible. Rendering needs no separate approval.
 5. **Render.** Resolve the variant, encoder, container and optional local destination before queueing. Synthesize only the required spans, assemble the audio, copy or encode the first video stream excluding cover art, generate captions and reports, and publish the selected video. No overlay or watermark is added. Existing graphics stay in the picture.
@@ -42,7 +50,7 @@ For a new release, check the app and UI versions, rebuild the tracked UI if need
 The English and Russian source UI uses a neutral dark workspace with a compact toolbar. The video, waveform and clean export settings share the Timeline view so the default workflow goes from import through automatic analysis to **Export clean video…** and the native Save As dialog. The v0.1.1 packages still use **Render to…**.
 
 - The library accepts a single dropped or selected video. Import settings apply before selection. Recent projects can be searched locally by title. Visible rows request a muted preview from the source URL and fall back to a video icon when the browser cannot decode it. System groups the service version, provider, ASR and cache details.
-- **Unreleased.** The library is the only landing view. The top-level Projects and Voices tabs are gone. The editor has a back arrow. Voice and consent APIs remain available. Each project row has a delete action in addition to Settings. Both use confirmation and remove the project directory, job history and database record. Locked files can cause partial cleanup. The record stays available for retry on file errors.
+- **v0.2.1.** The library is the only landing view. The top-level Projects and Voices tabs are gone. The editor has a back arrow. Voice and consent APIs remain available. Each project row has a delete action in addition to Settings. Both use confirmation and remove the project directory, job history and database record. Locked files can cause partial cleanup. The record stays available for retry on file errors.
 - **Clear Cache** confirms permanent deletion of every project, including rows filtered out by search. It removes the complete project and cache directories, recreates empty storage, resets cache counters and clears both project and job tables. External originals and exports, installed models, voices and consent records remain. The new route prevents a stale source-only confirmation from triggering full deletion.
 - The player uses a single transport, numbered detections, previous and next detection controls, playback speed and a draggable waveform. Arrow keys move the focused waveform by 250 ms. Each displayed column retains the maximum peak of its samples. Changing project tabs pauses the source and retains the playhead, encoder and format while the project stays open. Closely spaced markers can overlap.
 - **Clean export → Audio cleanup** saves the project default immediately through the existing PATCH route. The Settings form still requires Save. The export action waits for the update, analysis and clean preflight. Preflight details and export history remain accessible below the options. Playback is always the source, so listen to the saved video to verify the result.
@@ -117,7 +125,7 @@ Set variables before starting the server. Matching `BANCUT_*` values override le
 | `BANCUT_WORKERS` | `2` | Worker threads for background analyze/render jobs. |
 | `BANCUT_WHISPER_DEVICE` | `auto` (v0.2.0), `cpu` (v0.1.1) | v0.2.0 tries CUDA then CPU. Use `cpu` to skip GPU setup or `cuda` to require the GPU. Restart after changing. |
 | `BANCUT_WHISPER_MODEL` | `small` | faster-whisper model name/size when ASR is installed. |
-| `BANCUT_NO_BROWSER` | unset | Any nonempty value suppresses browser opening in `scripts/launch.py`. |
+| `BANCUT_NO_BROWSER` | unset | Run the Python launcher without a window until Ctrl+C. The Windows EXE always requests a window. |
 
 ## API overview
 
@@ -126,7 +134,7 @@ Use `/docs` for interactive schemas and `/openapi.json` for the machine-readable
 | Method & path | Description |
 |---|---|
 | `GET /api/health` | Service version, Python/FFmpeg, provider status, ASR info, pipeline stages, cache stats, voices. |
-| `DELETE /api/cache-and-projects` | Unreleased. Delete all projects, internal files, jobs and caches. Returns 204 or 409 for busy storage, active jobs or incomplete cleanup. Browser deletion requests must be same-origin. |
+| `DELETE /api/cache-and-projects` | v0.2.1. Delete all projects, internal files, jobs and caches. Returns 204 or 409 for busy storage, active jobs or incomplete cleanup. Browser deletion requests must be same-origin. |
 | `GET /api/cache/stats`, `DELETE /api/cache/tts` | Cache counters / drop cached TTS takes. |
 | `GET /api/projects`, `POST /api/projects` | List summaries / upload a video with optional transcript (`file`, optional `transcript`, `title`, `description`, `mode`, `language_hint`) → `201 {project, job}`. |
 | `POST /api/projects/video` (v0.1.1) | Raw video body for clean projects. Query parameters are `filename`, optional `title` and `language_hint`. Returns `201 {project, job}`. |
@@ -174,11 +182,11 @@ app/
   render.py        Render pipeline: edits, filter graph, mix, video copy/NVENC, stems, QC
   lexicons/        profanity_en.json, profanity_ru.json, phrasebank.json, voices.json
   tts_sapi.ps1     Windows SAPI synthesis helper
-scripts/           launch.py, start-windows.ps1, make_demo_clip.py, smoke.py, benchmark.py
+scripts/           launch.py, window.py, start-windows.ps1, build-windows.ps1, demo and verification tools
 tests/             pytest suite with isolated temp state
 web/               React + TypeScript + Vite review UI (source in web/src, build in web/dist)
 data/              Runtime state created on first use and ignored by Git
-BANCUT.bat         Windows entry point
+BANCUT.exe         Windows desktop launcher (v0.3.0)
 ```
 
 ## Verification
@@ -234,7 +242,7 @@ The original phases overlap. Core editing and local product features shipped bef
 | 0. Evaluation and rights | Synthetic fixtures and consent records exist. | Assemble 100 authorized RU/EN clips spanning formats, accents, noise, music and overlap. Label words and timings. Document permissions, retention, cost and evaluation criteria. |
 | 1. Core workflow | The local API and studio cover editing. Source adds deletion with cache tracking and a full library reset. v0.2.0 puts clean export beside the preview and adds waveform scrubbing. Version 0.1.1 adds long imports and windowed ASR. | Check keyboard and dense marker navigation across browsers. Run the corpus and a complete six-hour stream through analysis, correction, export and QC. Measure disk use and missed or repeated words near window boundaries. |
 | 2. Quality and speed | Source adds automatic CUDA, shared analysis work, indexed subtitle processing, faster fades and optional H.264 NVENC. | Compare CPU and GPU timing, recall and alignment on long RU/EN recordings. Validate Linux GPU setup, low-memory fallback, variable frame rates and 4K exports across drivers. |
-| 3. Product delivery | Windows x64 and Linux release packaging for v0.2.0. | Exercise first launch, Save As, cancel, overwrite protection, upgrades and removal on clean desktops. Assess Windows installer signing. |
+| 3. Product delivery | v0.2.1 uses browser launch. v0.3.0 adds desktop windows on Windows and Linux. | Exercise first launch, Save As, cancel, overwrite protection, upgrades and removal on clean desktops. Assess Windows installer signing. |
 | 4. Ongoing tuning | Benchmark scripts provide a repeatable baseline. | Track regressions against a fixed corpus and native-speaker ratings. Record hardware, models, provider, cost and sample counts with results. |
 
 ### Evaluation goals
@@ -262,6 +270,7 @@ For each program update, revise the affected sections above and both GitHub guid
 
 | Date | Revision | Change and verification |
 |---|---|---|
+| 2026-12-31 | Desktop launch (v0.3.0) | Replaced the batch entry point with a Windows GUI executable, added WebView2 and GTK windows, desktop shortcuts, library locking, shutdown and package UI checks. Stop the old service first. No project or cache migration. Windows UI inspection, automated EXE launch and shutdown from source and a fresh ZIP, 131 tests, production web build, local guide links, release filename comparison, Linux shell syntax and three-variant offline smoke passed. QC warned about test voices, fit, back-ASR and loudness. Linux GUI, installer upgrades and interactive export in the embedded player remain unverified. |
 | 2026-12-31 | Library cleanup and release preparation | Removed top navigation and added confirmed deletion per row. Clear Cache deletes all projects and caches together, superseding source-only cleanup. Analysis and synthesis track cache ownership. No manual migration or automatic deletion. Restart the source server and refresh the browser. Version 0.2.1 includes these changes. All 129 tests and the web build passed, covering rendered files, shared cache, legacy cleanup and locked-file retry. Isolated Chrome checks covered EN/RU at 1280, 375 and 320 px, cancellation, single deletion and resetting a filtered list followed by reload. Locked files can leave partial cleanup. Linux and multiple server processes were not tested. |
 | 2026-12-31 | [v0.2.0](https://github.com/TheDragon69/BANCUT/releases/tag/v0.2.0) | Set the app and UI version to 0.2.0 and combined the new studio, CUDA recognition, NVENC and performance changes for Windows and Linux. Upgrade after current jobs finish, restart BANCUT and refresh the browser. No project or cache migration. See [verification](#verification). Linux GPU and full six-hour workflows remain unverified. |
 | 2026-12-31 | v0.2.0 development | Redesigned the bilingual library, player, export controls, project tabs and voices. Refresh after updating the source build. No API, database or cache migration. Production build, 123 tests, offline smoke with QC warnings and guide links passed. Chrome checks at 320–1440 px covered import, search, transcript replacement, keyboard and drag seeking, cleanup, encoder selection, tab state, preflight and export history. Used isolated data, simulated cancellation and blocked playback, and redirected a test export to project storage. The native dialog, other browsers, Linux and long-form performance were not retested for this change. |

@@ -258,7 +258,7 @@ def test_missing_asr_fails_visibly_and_can_recover(client, demo_video, monkeypat
     pid = body["project"]["id"]
     assert body["project"]["title"] == "My Holiday Clip"  # falls back to the file stem
     job = wait_job(client, body["job"]["id"])
-    assert job["status"] == "failed" and "BANCUT.bat" in job["error"]
+    assert job["status"] == "failed" and "Restart BANCUT" in job["error"]
 
     project = _project(client, pid)
     assert project["status"] == "failed"
