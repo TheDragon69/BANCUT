@@ -32,7 +32,7 @@ sudo apt install ./bancut_0.3.0_all.deb
 bancut
 ```
 
-**Linux x64 ZIP and tar.gz.** Extract the archive and double-click its only file, `BANCUT`. If extraction removed execute permission, enable it in file properties or run `chmod +x BANCUT`. The app needs the [Linux dependencies](#run-from-source), including FFmpeg and WebKitGTK. Use the DEB to install system dependencies automatically or for ARM64. Allow time for setup on first launch.
+**Linux x64 ZIP and tar.gz.** If your archive contains two scripts, download the [updated build](https://github.com/TheDragon69/BANCUT/actions/runs/52894735142) using the release links above. Extract the archive and double-click its only file, `BANCUT`. If extraction removed execute permission, enable it in file properties or run `chmod +x BANCUT`. The app needs the [Linux dependencies](#run-from-source), including FFmpeg and WebKitGTK. Use the DEB to install system dependencies automatically or for ARM64. Allow time for setup on first launch.
 
 ### Start and stop the studio
 
