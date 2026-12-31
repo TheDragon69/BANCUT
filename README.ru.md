@@ -10,7 +10,7 @@ BANCUT помогает убрать ненормативную лексику �
 
 ## Скачать v0.3.0
 
-[Проверка запуска приложения](https://github.com/TheDragon69/BANCUT/actions/runs/52892875783) прошла в Windows x64 и Ubuntu 24.04.
+Проверку запуска прошли [приложение для Windows x64](https://github.com/TheDragon69/BANCUT/actions/runs/52892875783) и [все три пакета для Ubuntu 24.04 x64](https://github.com/TheDragon69/BANCUT/actions/runs/52896757973).
 
 | Система | Установщик | Архив |
 |---|---|---|

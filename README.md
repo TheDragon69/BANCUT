@@ -10,7 +10,7 @@ You get one video and separate SRT and WebVTT subtitles. By default, FFmpeg copi
 
 ## Download v0.3.0
 
-[Desktop startup checks](https://github.com/TheDragon69/BANCUT/actions/runs/52892875783) passed on Windows x64 and Ubuntu 24.04.
+[Windows x64 startup](https://github.com/TheDragon69/BANCUT/actions/runs/52892875783) and [all three Ubuntu 24.04 x64 packages](https://github.com/TheDragon69/BANCUT/actions/runs/52896757973) passed desktop launch checks.
 
 | System | Installer | Archive |
 |---|---|---|
