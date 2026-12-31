@@ -41,6 +41,48 @@ def _prepare_waveform(wav: Path, destination: Path) -> None:
     destination.write_bytes(data)
 
 
+def _detection_key(project: Project, source: str, words) -> str:
+    return cache.stable_key(
+        {
+            "kind": "detect",
+            "v": ANALYZER_VERSION,
+            "hint": project.language_hint,
+            "source": source,
+            "ru": profanity.RU_LEXICON_VERSION,
+            "en": profanity.EN_LEXICON_VERSION,
+            "words": [[w.word, w.start, w.end, w.cue_id, w.speaker] for w in words],
+        }
+    )
+
+
+def legacy_cache_files(project: Project) -> set[str]:
+    """Recover keys still needed by projects created before ownership tracking."""
+    folder = _project_dir(project.id)
+    manifest = folder / "cache-files.txt"
+    if manifest.exists():
+        with manifest.open(encoding="utf-8") as stream:
+            if stream.readline().strip() == "v1":
+                return set()
+    keys = set()
+    digest = (project.analysis or {}).get("source_hash")
+    if digest:
+        keys.update({f"audio/{digest[:24]}.wav", f"audio/{digest[:24]}.peaks.json"})
+    transcript_path = folder / "transcript.json"
+    if transcript_path.exists():
+        try:
+            transcript = json.loads(transcript_path.read_bytes())
+            source = transcript.get("source", "transcript")
+            detection = _detection_key(project, source, load_words(transcript))
+            keys.add(f"detect/{detection}.json")
+            if digest and source == "asr":
+                key = cache.stable_key({"kind": "asr", "audio": digest, "model": transcript.get("model"),
+                                        "hint": transcript.get("language_hint", project.language_hint), "v": 1})
+                keys.add(f"asr/{key}.json")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            pass
+    return keys
+
+
 def _load_or_create_transcript(
     project: Project,
     analysis_wav: Path,
@@ -64,6 +106,8 @@ def _load_or_create_transcript(
         {"kind": "asr", "audio": audio_hash, "model": asr.asr_model_name(), "hint": project.language_hint, "v": 1}
     )
     cached = config.ASR_CACHE_DIR / f"{key}.json"
+
+    cache.track(transcript_path.parent, cached)
 
     def report_window(device: str, index: int, total: int) -> None:
         label = "GPU (CUDA)" if device == "cuda" else "CPU"
@@ -104,6 +148,7 @@ def analyze_project(project_id: str, progress_cb=None) -> dict:
     t0 = time.time()
     audio_hash = (project.analysis or {}).get("source_hash") or cache.file_hash(src)
     analysis_wav = config.AUDIO_CACHE_DIR / f"{audio_hash[:24]}.wav"
+    cache.track(pdir, analysis_wav, analysis_wav.with_suffix(".peaks.json"))
     with _cache_lock(audio_hash):
         audio_cached = analysis_wav.exists()
         if not audio_cached:
@@ -129,18 +174,9 @@ def analyze_project(project_id: str, progress_cb=None) -> dict:
     words = load_words(transcript)
     cues = load_cues(transcript)
     source = transcript.get("source", "transcript")
-    det_key = cache.stable_key(
-        {
-            "kind": "detect",
-            "v": ANALYZER_VERSION,
-            "hint": project.language_hint,
-            "source": source,
-            "ru": profanity.RU_LEXICON_VERSION,
-            "en": profanity.EN_LEXICON_VERSION,
-            "words": [[w.word, w.start, w.end, w.cue_id, w.speaker] for w in words],
-        }
-    )
+    det_key = _detection_key(project, source, words)
     cached_path = config.DETECT_CACHE_DIR / f"{det_key}.json"
+    cache.track(pdir, cached_path)
     with _cache_lock(det_key):
         if cached_path.exists():
             raw = json.loads(cached_path.read_bytes())

@@ -85,6 +85,7 @@ function json(method: string, payload: unknown): RequestInit {
 export const api = {
   health: () => request<Health>('/api/health'),
   cacheStats: () => request<CacheStats>('/api/cache/stats'),
+  clearCacheAndProjects: () => request<void>('/api/cache-and-projects', { method: 'DELETE' }),
   clearTtsCache: () => request<{ removed: number }>('/api/cache/tts', { method: 'DELETE' }),
 
   listProjects: () => request<ProjectSummary[]>('/api/projects'),

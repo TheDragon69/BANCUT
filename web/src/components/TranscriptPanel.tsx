@@ -83,7 +83,7 @@ export default function TranscriptPanel({ project, refreshKey, onUpload }: Props
             <input ref={fileRef} type="file" accept=".srt,.vtt,.json,.txt" aria-label={t('transcript.fileAria')}
               onChange={(e) => setFileName(e.target.files?.[0]?.name ?? '')} />
           </label>
-          <button type="button" className="btn small" disabled={!fileName || uploading || project.status === 'analyzing' || project.status === 'rendering'} onClick={upload}>
+          <button type="button" className="btn small" disabled={!project.source_url || !fileName || uploading || project.status === 'analyzing' || project.status === 'rendering'} onClick={upload}>
             {uploading ? t('common.uploading') : t('common.uploadAnalyze')}
           </button>
         </div>

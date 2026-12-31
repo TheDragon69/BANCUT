@@ -1,11 +1,11 @@
 [Setup]
 AppName=BANCUT
-AppVersion=0.2.0
+AppVersion=0.2.1
 DefaultDirName={localappdata}\Programs\BANCUT
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 OutputDir=..\out
-OutputBaseFilename=BANCUT-0.2.0-Windows-x64-Setup
+OutputBaseFilename=BANCUT-0.2.1-Windows-x64-Setup
 [Files]
 Source: "..\BANCUT\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [Icons]

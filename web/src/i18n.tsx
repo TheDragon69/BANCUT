@@ -21,6 +21,18 @@ function pluralEn(n: number, one: string, many: string): string {
 
 const en = {
   'library.title': 'Recent projects',
+  'library.delete': ({ name }) => `Delete project “${name}”`,
+  'library.cleanup': 'Clear Cache',
+  'library.confirmCleanup': 'Permanently delete ALL projects and clear the entire cache? This includes projects hidden by search, imported copies, transcripts, internal renders and reports. Original files and exports outside BANCUT will stay. This cannot be undone.',
+  'library.cleaned': 'All projects deleted and cache cleared.',
+  'library.noSource': 'No source',
+  'library.reimport': 'To play or render again, import the original video as a new project.',
+  'pre.item.video': 'Source video',
+  'pre.missingSource': 'Source media is missing.',
+  'warn.cleanupBusy': 'Wait for analysis and rendering to finish.',
+  'warn.deleteBusy': 'A job is still running for this project.',
+  'warn.storageBusy': 'Storage is busy. Try again after the current operation.',
+  'warn.cleanupFailed': 'Cleanup incomplete. Close open files and retry.',
   'library.search': 'Search projects',
   'library.none': 'No matching projects',
   'library.name': 'Name',
@@ -437,7 +449,7 @@ const en = {
     'Deleting the project removes the uploaded video, renders, captions and QC reports from this machine.',
   'settings.deleteProject': 'Delete project',
   'settings.confirmDelete': ({ name }) =>
-    `Delete project "${name}" and all of its renders? This cannot be undone.`,
+    `Delete project "${name}", its internal files and its unshared cache? This cannot be undone.`,
 
   // ---------------------------------------------------------------- voices panel
   'voices.catalog': 'Voice catalog',
@@ -501,6 +513,18 @@ export type TFunction = (key: TranslationKey, vars?: Vars) => string;
 
 const ru: Record<TranslationKey, Entry> = {
   'library.title': 'Последние проекты',
+  'library.delete': ({ name }) => `Удалить проект «${name}»`,
+  'library.cleanup': 'Очистить кэш',
+  'library.confirmCleanup': 'Удалить ВСЕ проекты и очистить весь кэш? Будут удалены даже скрытые поиском проекты, копии видео, расшифровки, внутренние рендеры и отчёты. Оригиналы и экспортированные файлы вне BANCUT сохранятся. Это действие необратимо.',
+  'library.cleaned': 'Все проекты удалены, кэш очищен.',
+  'library.noSource': 'Нет видео',
+  'library.reimport': 'Для воспроизведения или повторного экспорта импортируйте оригинал в новый проект.',
+  'pre.item.video': 'Исходное видео',
+  'pre.missingSource': 'Исходное видео недоступно.',
+  'warn.cleanupBusy': 'Дождитесь завершения анализа и рендеринга.',
+  'warn.deleteBusy': 'В этом проекте ещё выполняется задача.',
+  'warn.storageBusy': 'Дождитесь завершения текущей операции и повторите попытку.',
+  'warn.cleanupFailed': 'Очистка не завершена. Закройте открытые файлы и повторите попытку.',
   'library.search': 'Поиск проектов',
   'library.none': 'Совпадений нет',
   'library.name': 'Название',
@@ -929,7 +953,7 @@ const ru: Record<TranslationKey, Entry> = {
     'Удаление проекта стирает загруженное видео, рендеры, субтитры и QC-отчёты с этого компьютера.',
   'settings.deleteProject': 'Удалить проект',
   'settings.confirmDelete': ({ name }) =>
-    `Удалить проект «${name}» и все его рендеры? Это действие необратимо.`,
+    `Удалить проект «${name}», его внутренние файлы и кэш, который не используют другие проекты? Это действие необратимо.`,
 
   // ---------------------------------------------------------------- voices panel
   'voices.catalog': 'Каталог голосов',

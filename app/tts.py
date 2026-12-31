@@ -300,7 +300,7 @@ def _key_lock(key: str) -> threading.Lock:
         return lock
 
 
-def synthesize_take(voice: Voice, text: str, rate_pct: int) -> tuple[Path, bool]:
+def synthesize_take(voice: Voice, text: str, rate_pct: int, *, project_dir: Path | None = None) -> tuple[Path, bool]:
     """Return (path to cached 48 kHz stereo WAV, cache_hit). Keyed by engine+voice+text+rate+style+seed.
 
     Safe to call from several threads: synthesis for the same key is serialised and the cache file
@@ -312,6 +312,8 @@ def synthesize_take(voice: Voice, text: str, rate_pct: int) -> tuple[Path, bool]
     engine, engine_voice = voice_engine(voice)
     key = cache.tts_key(engine, engine_voice, voice.language, text, rate_pct, pitch=0, style=voice.style, seed=0)
     path = cache.tts_path(key)
+    if project_dir is not None:
+        cache.track(project_dir, path)
     if path.exists() and path.stat().st_size > 44:
         cache.record_tts(hit=True)
         return path, True
@@ -358,8 +360,8 @@ def plan_fit(raw_duration: float, slot_duration: float) -> tuple[float, str, flo
     return MAX_STRETCH, "too_long", round(overflow, 4), round(5.0 + (ratio - MAX_STRETCH) * 10.0, 4)
 
 
-def _take(voice: Voice, text: str, rate_pct: int, slot_duration: float) -> tuple[FitTake, Path]:
-    path, cached = synthesize_take(voice, text, rate_pct)
+def _take(voice: Voice, text: str, rate_pct: int, slot_duration: float, project_dir: Path) -> tuple[FitTake, Path]:
+    path, cached = synthesize_take(voice, text, rate_pct, project_dir=project_dir)
     raw_duration = ffmpeg.wav_duration(path)
     tempo, status, _overflow, penalty = plan_fit(raw_duration, slot_duration)
     return FitTake(rate_pct=rate_pct, raw_duration=round(raw_duration, 4), tempo=tempo, status=status, penalty=penalty, cache_hit=cached), path
@@ -375,14 +377,14 @@ def fit_slot_audio(
 ) -> FitInfo:
     """Synthesize (or load from cache) takes, pick the best-fitting one and write a fitted WAV."""
     slot_duration = max(0.05, slot.end - slot.start)
-    first, first_path = _take(voice, text, 0, slot_duration)
+    first, first_path = _take(voice, text, 0, slot_duration, project_dir)
     takes: list[FitTake] = [first]
     paths: dict[int, Path] = {0: first_path}
     if first.status == "too_long":
         extra_rates = TAKE_RATES_FINAL if quality == "final" else TAKE_RATES_DRAFT
         try:
             with ThreadPoolExecutor(max_workers=len(extra_rates)) as pool:
-                futures = [pool.submit(_take, voice, text, rate, slot_duration) for rate in extra_rates]
+                futures = [pool.submit(_take, voice, text, rate, slot_duration, project_dir) for rate in extra_rates]
                 for rate, fut in zip(extra_rates, futures):
                     take, path = fut.result()
                     takes.append(take)

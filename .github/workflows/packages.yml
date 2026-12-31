@@ -1,7 +1,7 @@
 name: Build BANCUT packages
 on:
   push:
-    tags: [v0.2.0]
+    tags: [v0.2.1]
 permissions:
   contents: read
 jobs:
@@ -26,7 +26,7 @@ jobs:
         run: |
           Copy-Item BANCUT.bat BANCUT/
           Copy-Item scripts/start-windows.ps1 BANCUT/scripts/
-          Compress-Archive BANCUT out/BANCUT-0.2.0-Windows-x64.zip
+          Compress-Archive BANCUT out/BANCUT-0.2.1-Windows-x64.zip
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging/setup.iss
           if ($LASTEXITCODE) { throw 'Compiler failed' }
           $exe = Get-ChildItem out/*.exe
@@ -40,7 +40,7 @@ jobs:
             if ($attempt -eq 3) { throw 'Setup failed' }
             Start-Sleep -Seconds (10 * $attempt)
           }
-          .\.bancut\venv\Scripts\python.exe -c "import tkinter, faster_whisper, app.main; assert app.main.app.version == '0.2.0'"
+          .\.bancut\venv\Scripts\python.exe -c "import tkinter, faster_whisper, app.main; assert app.main.app.version == '0.2.1'"
       - if: runner.os != 'Windows'
         run: |
           cp packaging/BANCUT.command BANCUT/
@@ -50,25 +50,25 @@ jobs:
         run: |
           cp packaging/install.sh BANCUT/
           chmod 755 BANCUT/install.sh
-          zip -qr out/BANCUT-0.2.0-Linux.zip BANCUT
-          tar czf out/BANCUT-0.2.0-Linux.tar.gz BANCUT
+          zip -qr out/BANCUT-0.2.1-Linux.zip BANCUT
+          tar czf out/BANCUT-0.2.1-Linux.tar.gz BANCUT
           mkdir -p deb/DEBIAN deb/opt deb/usr/bin
           cp -R BANCUT deb/opt/
           printf '%s\n' '#!/bin/sh' 'exec /opt/BANCUT/BANCUT.command "$@"' > deb/usr/bin/bancut
           chmod 755 deb/usr/bin/bancut
           cat > deb/DEBIAN/control <<'EOF'
           Package: bancut
-          Version: 0.2.0
+          Version: 0.2.1
           Architecture: all
           Maintainer: BANCUT <TheDragon69@users.noreply.github.com>
           Depends: bash, curl, unzip, ca-certificates, ffmpeg (>= 6), libgomp1, libx11-6
           Description: Local Russian and English video speech cleanup studio
           EOF
-          dpkg-deb --root-owner-group -b deb out/bancut_0.2.0_all.deb
+          dpkg-deb --root-owner-group -b deb out/bancut_0.2.1_all.deb
           sudo apt-get update -qq
           sudo apt-get install -y ./out/*.deb
           bancut --setup-only
-          test "$(dpkg-query -W -f='${Version}' bancut)" = 0.2.0
+          test "$(dpkg-query -W -f='${Version}' bancut)" = 0.2.1
           ./BANCUT/install.sh
           ~/.local/bin/bancut --setup-only
       - uses: actions/upload-artifact@v4

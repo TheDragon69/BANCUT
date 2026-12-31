@@ -9,18 +9,19 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import uuid
 from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import anyio
-from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, asr, cache, config, db, ffmpeg, jobs, planner, preflight, profanity, render
+from . import __version__, analysis, asr, cache, config, db, ffmpeg, jobs, planner, preflight, profanity, render
 from . import destination, tts as tts_mod
 from .models import (
     Consent,
@@ -37,7 +38,36 @@ from .schemas import ApproveRequest, ConsentCreate, ManualSlotCreate, ProjectPat
 from .textutil import estimate_syllables
 from .transcripts import parse_transcript
 
-app = FastAPI(title="BANCUT", version=__version__, description="Profanity-aware dubbing and clean-version studio")
+# Keep cleanup exclusive through upload, job submission and project updates.
+_storage_lock = threading.Lock()
+_writers = 0
+_cleaning = False
+
+
+async def _storage_access(request: Request):
+    global _writers, _cleaning
+    path = request.scope["route"].path
+    cleanup = request.method == "DELETE" and path in {"/api/projects/{project_id}", "/api/cache-and-projects"}
+    if not cleanup and (request.method == "GET" or not path.startswith(("/api/projects", "/api/cache"))):
+        yield
+        return
+    origin = request.headers.get("origin")
+    if cleanup and origin and origin != f"{request.url.scheme}://{request.url.netloc}":
+        raise HTTPException(403, "Use the local studio to delete files.")
+    with _storage_lock:
+        if _cleaning or (cleanup and _writers):
+            raise HTTPException(409, "Storage is busy. Try again after the current operation.")
+        _writers += 1
+        _cleaning = cleanup
+    try:
+        yield
+    finally:
+        with _storage_lock:
+            _writers -= 1
+            _cleaning = False
+
+
+app = FastAPI(dependencies=[Depends(_storage_access)], title="BANCUT", version=__version__, description="Profanity-aware dubbing and clean-version studio")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -79,8 +109,8 @@ def _project_payload(project: Project) -> dict:
     payload = project.model_dump()
     payload["plan_hash"] = planner.compute_plan_hash(project)
     payload["approval_valid"] = planner.approval_is_valid(project)
-    payload["preflight"] = preflight.run_preflight(project).model_dump()
-    payload["source_url"] = f"/api/projects/{project.id}/source"
+    payload["preflight"] = preflight.run_preflight(project, source_available=_has_source(project)).model_dump()
+    payload["source_url"] = f"/api/projects/{project.id}/source" if _has_source(project) else None
     return payload
 
 
@@ -96,7 +126,7 @@ def _summary(project: Project) -> ProjectSummary:
         approved=project.approved,
         approval_valid=planner.approval_is_valid(project),
         renders=len(project.renders),
-        has_video=bool(project.media and project.media.video_codec),
+        has_video=bool(project.media and project.media.video_codec and _has_source(project)),
         created_at=project.created_at,
         updated_at=project.updated_at,
     )
@@ -143,9 +173,18 @@ async def _save_upload(upload: Request | UploadFile, dest: Path) -> str:
     return digest.hexdigest()
 
 
-def _cleanup_project(project_id: str) -> None:
-    db.delete_project(project_id)
-    shutil.rmtree(_pdir(project_id), ignore_errors=True)
+def _has_source(project: Project) -> bool:
+    return (_pdir(project.id) / project.source_path).is_file()
+
+
+def _require_source(project: Project) -> None:
+    if not _has_source(project):
+        raise HTTPException(409, "Source media is missing.")
+
+
+def _check_storage(path: Path) -> None:
+    if path.resolve() != path:
+        raise HTTPException(409, "Cannot clean a redirected storage folder.")
 
 
 def _approval_errors(project: Project) -> list[str]:
@@ -222,6 +261,27 @@ def clear_tts_cache() -> dict:
     return {"removed": removed, "cache": cache.stats()}
 
 
+@app.delete("/api/cache-and-projects", status_code=204)
+def clear_cache_and_projects() -> Response:
+    projects = db.list_projects()
+    if any(jobs.manager.active_for_project(p.id) for p in projects):
+        raise HTTPException(409, "Wait for analysis and rendering to finish.")
+    try:
+        _check_storage(config.CACHE_DIR)
+        _check_storage(config.PROJECTS_DIR)
+        try:
+            for root in (config.CACHE_DIR, config.PROJECTS_DIR):
+                if root.exists():
+                    shutil.rmtree(root)
+        finally:
+            config.ensure_dirs()
+        cache.reset_stats()
+        db.delete_all_projects()
+    except OSError as exc:
+        raise HTTPException(409, "Cleanup incomplete. Close open files and retry.") from exc
+    return Response(status_code=204)
+
+
 # ============================================================ projects
 
 @app.get("/api/projects")
@@ -264,6 +324,7 @@ async def _create_project(
     pdir.mkdir(parents=True, exist_ok=True)
     source_path = pdir / f"source{ext}"
     try:
+        (pdir / "cache-files.txt").write_text("v1\n", encoding="utf-8")
         source_hash = await _save_upload(file, source_path)
         try:
             media = ffmpeg.probe_media(source_path)
@@ -346,13 +407,28 @@ def delete_project(project_id: str):
     project = _get_project(project_id)
     if jobs.manager.active_for_project(project.id):
         raise HTTPException(status_code=409, detail="A job is still running for this project.")
-    _cleanup_project(project_id)
-    return JSONResponse(status_code=204, content=None)
+    folder = _pdir(project.id)
+    try:
+        _check_storage(folder)
+        if folder.parent != config.PROJECTS_DIR:
+            raise HTTPException(409, "Unexpected project directory.")
+        remaining = [other for other in db.list_projects() if other.id != project.id]
+        legacy_keep = set()
+        for other in remaining:
+            legacy_keep.update(analysis.legacy_cache_files(other))
+        cache.evict_project(folder, [_pdir(other.id) for other in remaining], legacy_keep)
+        if folder.exists():
+            shutil.rmtree(folder)
+    except OSError as exc:
+        raise HTTPException(409, "Cleanup incomplete. Close open files and retry.") from exc
+    db.delete_project(project.id)
+    return Response(status_code=204)
 
 
 @app.post("/api/projects/{project_id}/analyze")
 def analyze_project(project_id: str) -> dict:
     project = _get_project(project_id)
+    _require_source(project)
     if jobs.manager.active_for_project(project.id):
         raise HTTPException(status_code=409, detail="A job is already running for this project.")
     project.status = "analyzing"
@@ -364,6 +440,7 @@ def analyze_project(project_id: str) -> dict:
 @app.post("/api/projects/{project_id}/transcript")
 async def upload_transcript(project_id: str, file: UploadFile = File(...)) -> dict:
     project = _get_project(project_id)
+    _require_source(project)
     if jobs.manager.active_for_project(project.id):
         raise HTTPException(status_code=409, detail="A job is already running for this project.")
     ext = Path(file.filename or "").suffix.lower()
@@ -424,7 +501,8 @@ def get_source(project_id: str) -> FileResponse:
 
 @app.get("/api/projects/{project_id}/preflight")
 def get_preflight(project_id: str) -> PreflightReport:
-    return preflight.run_preflight(_get_project(project_id))
+    project = _get_project(project_id)
+    return preflight.run_preflight(project, source_available=_has_source(project))
 
 
 # ============================================================ slots
@@ -582,7 +660,7 @@ def start_render(project_id: str, req: RenderRequest, request: Request):
         raise HTTPException(status_code=422, detail="Project media is missing.")
     if jobs.manager.active_for_project(project.id):
         raise HTTPException(status_code=409, detail="A job is already running for this project. Wait for it to finish.")
-    report = preflight.run_preflight(project)
+    report = preflight.run_preflight(project, source_available=_has_source(project))
     state = report.variants.get(req.variant, {})
     if not state.get("ready"):
         raise HTTPException(

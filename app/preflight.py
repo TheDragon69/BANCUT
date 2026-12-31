@@ -29,8 +29,14 @@ def _status_for(items: list[PreflightItem], variant: str) -> dict:
     }
 
 
-def run_preflight(project: Project) -> PreflightReport:
+def run_preflight(project: Project, *, source_available: bool = True) -> PreflightReport:
     items: list[PreflightItem] = []
+
+    if not source_available:
+        items.append(PreflightItem(
+            id="source", label="Source video", status="fail",
+            detail="Source media is missing.", variants=_ALL_VARIANTS,
+        ))
 
     # Metadata scan
     metadata_text = " ".join([project.title or "", project.description or "", " ".join(project.tags or [])])

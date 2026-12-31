@@ -1,17 +1,17 @@
 # BANCUT
 
-**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.2.0) · [Project handbook](MASTER.md)
+**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.2.1) · [Project handbook](MASTER.md)
 
 BANCUT is a local video editor that detects profanity in Russian and English speech. It opens in your browser, transcribes a video and marks words on a timeline. By default, it fades those words to silence and removes them from the exported subtitles.
 
 You get one video and separate SRT and WebVTT subtitles. By default, FFmpeg copies the picture without re-encoding it. BANCUT adds no watermark or overlays. Graphics already in the video stay visible.
 
-## Download v0.2.0
+## Download v0.2.1
 
 | System | Installer | Archive |
 |---|---|---|
-| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.0/BANCUT-0.2.0-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.0/BANCUT-0.2.0-Windows-x64.zip) |
-| Linux | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.0/bancut_0.2.0_all.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.0/BANCUT-0.2.0-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.0/BANCUT-0.2.0-Linux.zip) |
+| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.1/BANCUT-0.2.1-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.1/BANCUT-0.2.1-Windows-x64.zip) |
+| Linux | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.1/bancut_0.2.1_all.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.1/BANCUT-0.2.1-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.1/BANCUT-0.2.1-Linux.zip) |
 
 **First launch requires internet access.** The launcher sets up Python and its dependencies. The first transcription downloads the speech model. The Windows installer is unsigned. Your operating system may warn you or block installation.
 
@@ -24,7 +24,7 @@ Run the EXE and open **BANCUT** from Start. For the ZIP, extract the full folder
 On Ubuntu 24.04 or a compatible system, open a terminal in the folder containing the DEB and run the following commands.
 
 ```sh
-sudo apt install ./bancut_0.2.0_all.deb
+sudo apt install ./bancut_0.2.1_all.deb
 bancut
 ```
 
@@ -51,12 +51,16 @@ Detection depends on transcription accuracy, timing and vocabulary. Listen to th
 
 ### Long recordings
 
-Restart BANCUT after upgrading to v0.2.0 and refresh the studio. Select the downloaded MP4 as usual. The studio saves one project copy and transcribes in ten-minute sections. Since v0.1.1, uploads have no default size limit. If you set `BANCUT_MAX_UPLOAD_MB`, set it to `0` before launch to disable that limit.
+Restart BANCUT after upgrading to v0.2.1 and refresh the studio. Select the downloaded MP4 as usual. The studio saves one project copy and transcribes in ten-minute sections. Since v0.1.1, uploads have no default size limit. If you set `BANCUT_MAX_UPLOAD_MB`, set it to `0` before launch to disable that limit.
 
 For six hours with gradual mute, allow space for the project copy plus about 9 GB for analysis and audio files, and room for the exported video at the destination. Use drives that support files over 4 GiB. Check the marked words before sharing.
 
 ## Files and privacy
 
+**Changes in v0.2.1.** The studio opens directly to projects without the Projects or Voices tabs. Wait for active tasks to finish. Both deletion actions ask for confirmation.
+
+- **Clear Cache** permanently deletes **all projects**, including those hidden by search, and empties the entire BANCUT cache. This removes imported copies, transcripts, internal renders, reports and job history.
+- The trash button beside a project deletes its files, job history and cache entries. Shared entries stay until the last project using them is deleted. Some older cache entries lack ownership information and may need to be regenerated.
 - The studio saves the video in your chosen folder. Deleting the project leaves that export intact. Back up any captions, audio and quality reports you need before deleting a project.
 - Default project data lives in `data/` for Windows and source checkouts and in `~/.local/share/bancut/data` for Linux packages (unless `XDG_DATA_HOME` is set). Set `BANCUT_DATA_DIR` before launch to change it.
 - Speech recognition runs locally. Edge voices send replacement text to an online service. Automatic voice selection can use Edge. Windows SAPI voices work locally when installed. The placeholder produces test tones. Voices marked as requiring consent need a valid record.

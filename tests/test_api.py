@@ -1198,3 +1198,140 @@ def test_nvenc_export_on_supported_systems(client, demo_video):
     assert checks["video_encoded"]["status"] == checks["duration"]["status"] == "pass"
     assert checks["captions"]["status"] == "pass"
     assert record["qc"]["metrics"]["video_codec"] == "h264"
+
+
+def test_clear_cache_and_projects(client, demo_video, monkeypatch):
+    from app import cache, jobs
+
+    ids = [upload_project(client, demo_video)[0] for _ in range(2)]
+    folders = [config.PROJECTS_DIR / pid for pid in ids]
+    output = folders[0] / "export.mp4"
+    output.write_bytes(b"keep")
+    cache.record_tts(True)
+    cached = config.TTS_CACHE_DIR / "take.wav"
+    cached.write_bytes(b"cached")
+    url = "/api/cache-and-projects"
+    assert client.delete(url, headers={"Origin": "https://example.org"}).status_code == 403
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs.manager, "active_for_project", lambda pid: pid == ids[1])
+        assert client.delete(url).status_code == 409
+        assert client.delete(f"/api/projects/{ids[1]}").status_code == 409
+    assert cached.exists() and all((folder / "source.mp4").exists() for folder in folders)
+    for _ in range(2):
+        assert client.delete(url).status_code == 204
+    assert not any(cache.stats().values())
+    assert not any(path.is_file() for path in config.CACHE_DIR.rglob("*"))
+    from app import db
+
+    assert demo_video.exists() and not output.exists()
+    assert client.get("/api/projects").json() == []
+    assert db.list_jobs() == []
+    assert not list(config.PROJECTS_DIR.iterdir())
+    upload_project(client, demo_video)
+    assert cache.stats()["audio_entries"] == 1
+
+
+def test_delete_evicts_only_unused_cache(client, demo_video, monkeypatch):
+    from app import cache, db
+    from app.transcripts import parse_transcript
+
+    def recognize(path, hint, progress_cb):
+        return {**parse_transcript("speech.srt", DEMO_SRT.encode()), "source": "asr", "model": asr.asr_model_name()}
+
+    monkeypatch.setattr(asr, "asr_available", lambda: True)
+    monkeypatch.setattr(asr, "transcribe", recognize)
+    ids = []
+    for name in ("first", "second"):
+        body = client.post(f"/api/projects/video?filename={name}.mp4", content=demo_video.read_bytes()).json()
+        assert wait_job(client, body["job"]["id"])["status"] == "done"
+        pid = body["project"]["id"]
+        ids.append(pid)
+        project = db.get_project(pid)
+        voice = tts.default_voice_for(project, "en", provider="placeholder")
+        folder = config.PROJECTS_DIR / pid
+        shared, _ = tts.synthesize_take(voice, "shared", 0, project_dir=folder)
+        if name == "first":
+            private, _ = tts.synthesize_take(voice, "private", 0, project_dir=folder)
+    assert cache.stats()["tts_entries"] == 2
+    assert client.delete(f"/api/projects/{ids[0]}").status_code == 204
+    assert not private.exists() and shared.exists()
+    assert not (config.PROJECTS_DIR / ids[0]).exists()
+    assert not db.list_jobs(ids[0])
+    assert db.list_jobs(ids[1])
+    assert all(cache.stats()[kind + "_entries"] == 1 for kind in ("audio", "asr", "detect", "tts"))
+    assert list(config.AUDIO_CACHE_DIR.glob("*.peaks.json"))
+    assert client.delete(f"/api/projects/{ids[1]}").status_code == 204
+    assert not any(path.is_file() for path in config.CACHE_DIR.rglob("*"))
+    assert not list(config.PROJECTS_DIR.iterdir())
+    assert demo_video.exists()
+
+
+def test_legacy_delete_and_reanalysis(client, demo_video):
+    from app import cache
+
+    pid, _ = upload_project(client, demo_video)
+    folder = config.PROJECTS_DIR / pid
+    (folder / "cache-files.txt").unlink()
+    second, _ = upload_project(client, demo_video)
+    files = {"file": ("alternate.srt", DEMO_SRT.replace("bitch", "friend").encode())}
+    result = client.post(f"/api/projects/{pid}/transcript", files=files).json()
+    assert wait_job(client, result["job"]["id"])["status"] == "done"
+    assert cache.stats()["detect_entries"] == 2
+    assert client.delete(f"/api/projects/{pid}").status_code == 204
+    assert cache.stats()["detect_entries"] == 1
+    assert cache.stats()["audio_entries"] == 1
+    assert client.delete(f"/api/projects/{second}").status_code == 204
+    assert not any(path.is_file() for path in config.CACHE_DIR.rglob("*"))
+
+
+def test_delete_locked_project_can_retry(client, demo_video, monkeypatch):
+    from app import main
+
+    pid, _ = upload_project(client, demo_video)
+
+    def locked(folder):
+        raise PermissionError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(main.shutil, "rmtree", locked)
+        assert client.delete(f"/api/projects/{pid}").status_code == 409
+    assert _project(client, pid)
+    assert client.delete(f"/api/projects/{pid}").status_code == 204
+
+
+def test_delete_rendered_project_removes_outputs_and_takes(client, demo_video, monkeypatch, tmp_path):
+    from app import cache, db
+
+    pid, _ = _prepare_render_project(client, monkeypatch, demo_video)
+    record = _render(client, pid, variant="clean")
+    folder = config.PROJECTS_DIR / pid
+    for kind in ("video", "mix", "srt", "vtt", "qc_json", "qc_md"):
+        assert (folder / record["outputs"][kind]).is_file()
+    assert list((folder / "takes").glob("*.wav"))
+    assert cache.stats()["tts_entries"] >= 2
+    external = tmp_path / "saved.mp4"
+    external.write_bytes((folder / record["outputs"]["video"]).read_bytes())
+    assert client.delete(f"/api/projects/{pid}").status_code == 204
+    assert not folder.exists()
+    assert not db.get_project(pid) and not db.list_jobs(pid)
+    assert not any(path.is_file() for path in config.CACHE_DIR.rglob("*"))
+    assert external.stat().st_size and demo_video.is_file()
+
+
+def test_bulk_cleanup_retries_after_file_error(client, demo_video, monkeypatch):
+    from app import main
+
+    pid, _ = upload_project(client, demo_video)
+    original = main.shutil.rmtree
+
+    def locked(folder):
+        if folder == config.PROJECTS_DIR:
+            raise PermissionError
+        original(folder)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(main.shutil, "rmtree", locked)
+        assert client.delete("/api/cache-and-projects").status_code == 409
+    assert _project(client, pid)
+    assert client.delete("/api/cache-and-projects").status_code == 204
+    assert client.get("/api/projects").json() == []

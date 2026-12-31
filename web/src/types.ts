@@ -234,7 +234,7 @@ export interface Project {
   plan_hash: string;
   approval_valid: boolean;
   preflight: PreflightReport;
-  source_url: string;
+  source_url: string | null;
 }
 
 export interface ProjectSummary {

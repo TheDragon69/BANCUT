@@ -110,10 +110,22 @@ def list_projects() -> list[Project]:
     return [Project.model_validate_json(r["data"]) for r in rows]
 
 
+def delete_all_projects() -> None:
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute("DELETE FROM jobs")
+            conn.execute("DELETE FROM projects")
+            conn.commit()
+        finally:
+            conn.close()
+
+
 def delete_project(project_id: str) -> bool:
     with _lock:
         conn = _connect()
         try:
+            conn.execute("DELETE FROM jobs WHERE project_id=?", (project_id,))
             cur = conn.execute("DELETE FROM projects WHERE id=?", (project_id,))
             conn.commit()
             return cur.rowcount > 0

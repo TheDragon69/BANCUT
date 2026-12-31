@@ -7,6 +7,7 @@ const paths = {
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',
   refresh: 'M20 10a8 8 0 1 0-1.6 7M20 4v6h-6',
   right: 'm9 6 6 6-6 6', down: 'm6 9 6 6 6-6', back: 'M20 12H4m7-7-7 7 7 7',
+  trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
   close: 'M6 6l12 12M6 18 18 6',
   settings: 'M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Zm7 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z',
   film: 'M3 5h18v14H3zM7 5v14M17 5v14M3 10h4m-4 4h4m10-4h4m-4 4h4',

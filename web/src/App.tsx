@@ -16,10 +16,9 @@ import PlayerPanel from './components/PlayerPanel';
 import ProjectSettings from './components/ProjectSettings';
 import RenderSide from './components/RenderSide';
 import TranscriptPanel from './components/TranscriptPanel';
-import VoicesPanel from './components/VoicesPanel';
 import { fmtBytes, fmtDuration, fmtNumber } from './util';
 
-type View = 'projects' | 'project' | 'voices';
+type View = 'projects' | 'project';
 type ToastKind = 'error' | 'success' | 'info';
 type ProjectTab = 'review' | 'transcript' | 'captions' | 'settings';
 
@@ -80,7 +79,7 @@ function ProjectView({
   // Waveform for the timeline: fetch once the project has finished analyzing (or is already reviewable).
   const projectStatus = project?.status;
   useEffect(() => {
-    if (!project || !project.media?.has_audio) return;
+    if (!project?.source_url || !project.media?.has_audio) return;
     if (projectStatus === 'analyzing' || projectStatus === 'uploaded') return;
     let cancelled = false;
     api
@@ -306,8 +305,9 @@ function ProjectView({
     <div className="project-view">
       <div className="project-header">
         <div className="project-header-main">
-          <button type="button" className="btn ghost small" onClick={onBack}>
-            <Icon name="back" />{t('project.backShort')}
+          <button type="button" className="btn ghost small" onClick={onBack}
+            aria-label={t('project.backShort')} title={t('project.backShort')}>
+            <Icon name="back" />
           </button>
           <h1 className="project-title" title={project.title}>{project.title}</h1>
           <div className="project-meta">
@@ -327,7 +327,7 @@ function ProjectView({
           <button
             type="button"
             className="btn small ghost"
-            disabled={busy || changingAction}
+            disabled={!project.source_url || busy || changingAction}
             title={t('project.reanalyzeTitle')}
             onClick={() => void reanalyze()}
           >
@@ -352,13 +352,13 @@ function ProjectView({
                 <h2>{t('project.playerTitle')}</h2>
                 <span className="muted small-text">{t('project.playerSubtitle')}</span>
               </div>
-              <PlayerPanel
+              {project.source_url ? <PlayerPanel
                 active={tab === 'review'}
                 projectId={project.id}
                 duration={project.media?.duration ?? 0}
                 waveform={waveform}
                 detections={project.detections}
-              />
+              /> : <p className="hint">{t('library.reimport')}</p>}
             </section>
           </div>
           <aside className="review-side">
@@ -532,14 +532,6 @@ export default function App() {
             <path d="M1 12h4v8H1zM8 7h4v18H8zM18 2h4l-5 28h-4zM23 7h4v18h-4zM30 12h4v8h-4z" />
           </svg>BANCUT
         </div>
-        <nav className="nav-tabs" aria-label={t('nav.mainAria')}>
-          <button aria-current={view !== 'voices' ? 'page' : undefined} onClick={backToProjects}>
-            <Icon name="projects" />{t('nav.projects')}
-          </button>
-          <button aria-current={view === 'voices' ? 'page' : undefined} onClick={() => setView('voices')}>
-            <Icon name="voices" />{t('nav.voices')}
-          </button>
-        </nav>
         <div className="spacer" />
         <details className="system" onBlur={e => {
           if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
@@ -587,6 +579,8 @@ export default function App() {
             summaries={summaries}
             loading={summariesLoading}
             onRefresh={refreshSummaries}
+            onStorageChanged={backToProjects}
+            notify={notify}
             onOpen={(id) => openProject(id)}
             onCreated={handleCreated}
           />
@@ -603,15 +597,6 @@ export default function App() {
           />
         )}
 
-        {view === 'voices' && (
-          <div className="voices-view">
-            <h1>{t('heading.voices')}</h1>
-            <p className="page-intro">
-              {t('voicesIntro.before')}<em>{t('voicesIntro.em')}</em>{t('voicesIntro.after')}
-            </p>
-            <VoicesPanel onChanged={refreshHealth} />
-          </div>
-        )}
       </main>
     </div>
   );

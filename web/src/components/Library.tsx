@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { api, errorLines, sourceUrl } from '../api';
-import { statusLabel, useI18n } from '../i18n';
+import { localizeMessage, statusLabel, useI18n } from '../i18n';
 import type { Job, Project, ProjectSummary } from '../types';
 import { fmtBytes, fmtDateTime, fmtDuration } from '../util';
 import Icon from './Icon';
@@ -9,6 +9,8 @@ interface Props {
   summaries: ProjectSummary[];
   loading: boolean;
   onRefresh: () => void;
+  onStorageChanged: () => void;
+  notify: (kind: 'success' | 'error', lines: string[]) => void;
   onOpen: (id: string) => void;
   onCreated: (project: Project, job: Job) => void;
 }
@@ -133,9 +135,30 @@ function Thumbnail({ project }: { project: ProjectSummary }) {
   );
 }
 
-export default function Library({ summaries, loading, onRefresh, onOpen, onCreated }: Props) {
+export default function Library({ summaries, loading, onRefresh, onStorageChanged, notify, onOpen, onCreated }: Props) {
   const { t } = useI18n();
   const [query, setQuery] = useState('');
+  const [deleting, setDeleting] = useState(false);
+
+  const remove = async (project?: ProjectSummary) => {
+    const prompt = project ? t('settings.confirmDelete', { name: project.title }) : t('library.confirmCleanup');
+    if (deleting || !window.confirm(prompt)) return;
+    setDeleting(true);
+    try {
+      if (project) await api.deleteProject(project.id);
+      else {
+        await api.clearCacheAndProjects();
+        setQuery('');
+      }
+      notify('success', [t(project ? 'project.deletedToast' : 'library.cleaned')]);
+    } catch (err) {
+      notify('error', errorLines(err).map(line => localizeMessage(t, line)));
+    } finally {
+      setDeleting(false);
+      onStorageChanged();
+    }
+  };
+
   const results = summaries.filter(p => p.title.toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <div className="library">
@@ -147,7 +170,10 @@ export default function Library({ summaries, loading, onRefresh, onOpen, onCreat
             <input type="search" value={query} aria-label={t('library.search')} placeholder={t('library.search')}
               onChange={e => setQuery(e.target.value)} />
           </label>}
-          <button className="btn square small ghost" onClick={onRefresh} disabled={loading}
+          <button className="btn small ghost" onClick={() => void remove()} disabled={loading || deleting}>
+            {t('library.cleanup')}
+          </button>
+          <button className="btn square small ghost" onClick={onRefresh} disabled={loading || deleting}
             aria-label={t('common.refresh')} title={t('common.refresh')}><Icon name="refresh" /></button>
         </div>
         {!results.length && <div className="empty-state" role="status">
@@ -163,14 +189,20 @@ export default function Library({ summaries, loading, onRefresh, onOpen, onCreat
             <span>{t('library.status')}</span><span>{t('library.updated')}</span>
           </div>
           {results.map(p => (
-            <button key={p.id} className="project-row" onClick={() => onOpen(p.id)}>
-              <span className="clip-title"><Thumbnail project={p} /><strong title={p.title}>{p.title}</strong></span>
-              <span className="mono">{fmtDuration(p.duration)}</span>
-              <span className="hits"><Icon name="flag" size={14} /><span aria-hidden="true">{p.detections}</span><span className="sr">{t('projects.metaDetections', { count: p.detections })}</span></span>
-              <span className={`pill status-${p.status}`}>{statusLabel(t, p.status)}</span>
-              <span className="updated">{fmtDateTime(p.updated_at)}</span>
-              <Icon name="right" size={16} />
-            </button>
+            <div className="project-entry" key={p.id}>
+              <button className="project-row" disabled={deleting} onClick={() => onOpen(p.id)}>
+                <span className="clip-title"><Thumbnail project={p} /><strong title={p.title}>{p.title}</strong></span>
+                <span className="mono">{fmtDuration(p.duration)}</span>
+                <span className="hits"><Icon name="flag" size={14} /><span aria-hidden="true">{p.detections}</span><span className="sr">{t('projects.metaDetections', { count: p.detections })}</span></span>
+                {p.has_video ? <span className={`pill status-${p.status}`}>{statusLabel(t, p.status)}</span>
+                  : <span className="pill status-warn">{t('library.noSource')}</span>}
+                <span className="updated">{fmtDateTime(p.updated_at)}</span>
+                <Icon name="right" size={16} />
+              </button>
+              <button className="btn square small ghost" disabled={loading || deleting}
+                aria-label={t('library.delete', { name: p.title })} title={t('settings.deleteProject')}
+                onClick={() => void remove(p)}><Icon name="trash" size={16} /></button>
+            </div>
           ))}
         </div>}
       </section>
