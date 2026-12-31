@@ -58,10 +58,7 @@ jobs:
           bash -n BANCUT/BANCUT.command
       - if: runner.os == 'Linux'
         run: |
-          cp packaging/install.sh BANCUT/
-          chmod 755 BANCUT/install.sh
-          zip -qr out/BANCUT-0.3.0-Linux.zip BANCUT
-          tar czf out/BANCUT-0.3.0-Linux.tar.gz BANCUT
+          bash packaging/portable.sh
           mkdir -p deb/DEBIAN deb/opt deb/usr/bin deb/usr/share/applications
           cat > deb/usr/share/applications/bancut.desktop <<'EOF'
           [Desktop Entry]
@@ -88,11 +85,20 @@ jobs:
           sudo apt-get install -y ./out/*.deb
           bancut --setup-only
           test "$(dpkg-query -W -f='${Version}' bancut)" = 0.3.0
-          ./BANCUT/install.sh
-          ~/.local/bin/bancut --setup-only
-          test -f ~/.local/share/applications/bancut.desktop
           sudo apt-get install -y xvfb xauth
           BANCUT_DESKTOP_SMOKE=1 timeout 90 xvfb-run -a bancut
+          test "$(unzip -Z1 out/*Linux.zip)" = BANCUT
+          test "$(tar tzf out/*Linux.tar.gz)" = BANCUT
+          unzip -q out/*Linux.zip -d "zip check"
+          mkdir tar-check
+          tar xzf out/*Linux.tar.gz -C tar-check
+          cmp "zip check/BANCUT" tar-check/BANCUT
+          test -x tar-check/BANCUT && test -x "zip check/BANCUT"
+          export XDG_DATA_HOME="$RUNNER_TEMP/portable data"
+          export BANCUT_DESKTOP_SMOKE=1 BANCUT_NO_BROWSER=1
+          timeout 180 xvfb-run -a "zip check/BANCUT"
+          test -f "$XDG_DATA_HOME/bancut/data/app.db"
+          timeout 90 xvfb-run -a tar-check/BANCUT
       - uses: actions/upload-artifact@v4
         with:
           name: BANCUT-${{ runner.os }}

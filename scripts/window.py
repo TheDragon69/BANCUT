@@ -21,6 +21,8 @@ def show(url, profile):
                 print("BANCUT_READY", flush=True)
 
         window.events.shown += ready
+    elif sys.platform == "linux":
+        window.events.shown += lambda: print("BANCUT_READY", flush=True)
     smoke = os.environ.get("BANCUT_DESKTOP_SMOKE") == "1"
     loaded = False
     if smoke:
