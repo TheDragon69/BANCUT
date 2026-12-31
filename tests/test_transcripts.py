@@ -10,6 +10,28 @@ from app import transcripts
 from app.models import Cue, Word
 
 
+def test_time_index_preserves_overlaps_order_and_inclusive_edges():
+    intervals = [(0, 1), (2, 8), (5, 6), (3, 4), (9, 10)]
+    index = transcripts.TimeIndex(intervals)
+    for start, end in [(0, 0), (1, 2), (3, 3.5), (4, 5), (8, 8), (8.5, 8.6), (9, 12)]:
+        def hits(items):
+            return [(a, b) for a, b in items if a <= end and b >= start]
+
+        assert hits(intervals[index.candidates(start, end)]) == hits(intervals)
+
+
+def test_json_word_alignment_preserves_first_nested_match_and_padding():
+    cues = [
+        Cue(id=1, start=1.5, end=2, text="nested"),
+        Cue(id=2, start=1, end=4, text="outer", speaker="first"),
+        Cue(id=3, start=5, end=6, text="last"),
+    ]
+    words = [Word(word="a", start=t, end=t) for t in (0.8, 0.95, 1.8, 4.05, 4.3, 5.2, 7)]
+    result = transcripts.finalize(cues, words, "json")["words"]
+    assert [w["cue_id"] for w in result] == [None, 0, 0, 0, None, 2, None]
+    assert result[2]["speaker"] == "first"
+
+
 def test_parse_srt_with_bom_crlf_tags_and_entities():
     body = (
         "\ufeff1\r\n00:00:01,000 --> 00:00:02,500\r\n<i>Hello</i> &amp; welcome\r\n\r\n"

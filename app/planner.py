@@ -9,6 +9,7 @@ from functools import lru_cache
 from . import cache, config, profanity
 from .models import Cue, Detection, PhraseCandidate, Project, Slot, Word
 from .textutil import attach_punctuation, estimate_syllables, syllables_per_second, tidy_caption
+from .transcripts import TimeIndex
 
 
 @lru_cache(maxsize=1)
@@ -109,9 +110,9 @@ def _build_span_text(words: list[Word], group: list[Detection], start: float, en
     return tidy_caption(" ".join(text_parts)), tidy_caption(" ".join(clean_parts))
 
 
-def _context_for(group: list[Detection], words: list[Word], cues: list[Cue]) -> str:
+def _context_for(group: list[Detection], words: list[Word], cues: dict[int, Cue]) -> str:
     first, last = group[0], group[-1]
-    cue = next((c for c in cues if first.cue_id is not None and c.id == first.cue_id), None)
+    cue = cues.get(first.cue_id) if first.cue_id is not None else None
     if cue and cue.text:
         return cue.text
     ordered = sorted(words, key=lambda w: (w.start, w.end))
@@ -145,12 +146,15 @@ def plan_slots(
     manual = [s.model_copy(deep=True) for s in existing_slots if s.manual]
     slots: list[Slot] = []
     used_ids: set[str] = set()
+    word_times = TimeIndex((w.start, w.end) for w in words)
+    cue_by_id = {c.id: c for c in reversed(cues)}
     for group in group_detections(detections):
         start = round(min(d.start for d in group), 3)
         end = round(max(d.end for d in group), 3)
         if end <= start:
             end = round(start + 0.05, 3)
-        text, clean_text = _build_span_text(words, group, start, end)
+        nearby = words[word_times.candidates(start - 0.02, end + 0.02)]
+        text, clean_text = _build_span_text(nearby, group, start, end)
         sid = _slot_id(start, end)
         while sid in used_ids:
             sid += "x"
@@ -161,7 +165,7 @@ def plan_slots(
             start=start,
             end=end,
             text=text,
-            context=_context_for(group, words, cues),
+            context=_context_for(group, words, cue_by_id),
             language=first.language,
             severity=max(d.severity for d in group),
             confidence=round(min(d.confidence for d in group), 2),

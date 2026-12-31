@@ -3,20 +3,24 @@
 from __future__ import annotations
 
 import importlib.util
+import logging
 import re
+import sys
 import threading
 import wave
+from pathlib import Path
 
 import numpy as np
 
 from .config import CACHE_DIR, setting
-from .models import Cue, Word
+from .models import Word
 from .transcripts import cues_from_words
 
 _TOKEN_RE = re.compile(r"[A-Za-zА-Яа-яЁё0-9]+(?:['’][A-Za-zА-Яа-яЁё]+)?")
 
 _model_lock = threading.Lock()
 _model = None
+_log = logging.getLogger(__name__)
 
 
 def asr_available() -> bool:
@@ -27,18 +31,96 @@ def asr_model_name() -> str:
     return setting("WHISPER_MODEL", "small")
 
 
+def _device_setting() -> str:
+    device = setting("WHISPER_DEVICE", "auto").strip().lower()
+    if device not in ("auto", "cpu", "cuda"):
+        raise ValueError("BANCUT_WHISPER_DEVICE must be auto, cuda or cpu.")
+    return device
+
+
+def _cuda_available() -> bool:
+    import ctranslate2
+
+    try:
+        return ctranslate2.get_cuda_device_count() > 0
+    except (RuntimeError, ValueError, OSError) as exc:
+        _log.warning("CUDA detection failed, using CPU: %s", exc)
+        return False
+
+
+def _gpu_error(exc: Exception) -> bool:
+    # A model download or invalid media can also fail here. Retrying those on
+    # CPU wastes time and would disable acceleration for later jobs.
+    message = str(exc).lower()
+    return any(s in message for s in ("cuda", "cublas", "cudnn", "gpu", "out of memory", "float16"))
+
+
+def _load_model(device: str):
+    from faster_whisper import WhisperModel
+
+    compute = "int8"
+    if device == "cuda":
+        import ctranslate2
+
+        if sys.platform == "win32":
+            # CTranslate2 looks up cuBLAS by name at inference time. Preload the
+            # environment's wheel with its sibling DLLs, without changing PATH.
+            import ctypes
+
+            dll = Path(sys.prefix) / "Lib/site-packages/nvidia/cublas/bin/cublas64_12.dll"
+            if dll.is_file():
+                try:
+                    ctypes.WinDLL(str(dll))
+                except OSError as exc:
+                    raise RuntimeError(f"Cannot load cuBLAS: {exc}") from exc
+        supported = ctranslate2.get_supported_compute_types("cuda")
+        compute = "float16" if "float16" in supported else "auto"
+    model = WhisperModel(
+        asr_model_name(), device=device, compute_type=compute,
+        download_root=str(CACHE_DIR / "huggingface" / "hub"),
+    )
+    _log.info("Whisper loaded on %s (%s)", model.model.device, model.model.compute_type)
+    return model
+
+
 def _get_model():
-    """Load the Whisper model once per process so back-ASR across spans does not reload weights."""
+    """Share one model across transcription windows and back-ASR checks."""
     global _model
     with _model_lock:
         if _model is None:
-            from faster_whisper import WhisperModel
-
-            _model = WhisperModel(
-                asr_model_name(), device=setting("WHISPER_DEVICE", "cpu"), compute_type="int8",
-                download_root=str(CACHE_DIR / "huggingface" / "hub"),
-            )
+            device = _device_setting()
+            if device == "auto" and _cuda_available():
+                try:
+                    _model = _load_model("cuda")
+                except (RuntimeError, ValueError, OSError) as exc:
+                    if not _gpu_error(exc):
+                        raise
+                    _log.warning("Whisper GPU setup failed, using CPU: %s", exc)
+            if _model is None:
+                _model = _load_model("cpu" if device == "auto" else device)
         return _model
+
+
+def _recognize(audio, on_device=None, **options):
+    """Finish one window before publishing words. CUDA errors can be lazy."""
+    global _model
+    model = _get_model()
+    while True:
+        device = model.model.device
+        if on_device:
+            on_device(device)
+        try:
+            segments, info = model.transcribe(audio, **options)
+            return list(segments), info, device
+        except (RuntimeError, ValueError, OSError) as exc:
+            if device != "cuda" or _device_setting() != "auto" or not _gpu_error(exc):
+                raise
+            with _model_lock:
+                # Another worker may already have switched to CPU.
+                if _model is model:
+                    _log.warning("Whisper GPU inference failed, retrying on CPU: %s", exc)
+                    _model = _load_model("cpu")
+                model = _model
 
 
 _CHUNK_SECONDS = 600
@@ -59,22 +141,30 @@ def _audio_windows(wav_path: str):
             right = min(total, start + step + context)
             wav.setpos(left)
             pcm = wav.readframes(right - left)
-            samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
-            yield samples, left / rate, start / rate, (start + step) / rate
+            samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32)
+            samples *= 1.0 / 32768.0
+            del pcm
+            yield samples, left / rate, start / rate, (start + step) / rate, (total + step - 1) // step
 
 
-def transcribe(wav_path: str, language_hint: str = "auto") -> dict:
+def transcribe(wav_path: str, language_hint: str = "auto", progress_cb=None) -> dict:
     """Transcribe a 16 kHz mono WAV with word timestamps. Raises RuntimeError when unavailable."""
     model_name = asr_model_name()
     language = None if language_hint in ("auto", "", None) else language_hint
     try:  # pragma: no cover - requires large model download
-        model = _get_model()
         words: list[Word] = []
         detected_language = language
-        for samples, offset, start, end in _audio_windows(wav_path):
-            segments, info = model.transcribe(
-                samples, word_timestamps=True, vad_filter=True, language=language, beam_size=5,
+        devices = []
+        for index, (samples, offset, start, end, total) in enumerate(_audio_windows(wav_path), 1):
+            def report(device):
+                if progress_cb:
+                    progress_cb(device, index, total)
+
+            segments, info, device = _recognize(
+                samples, on_device=report, word_timestamps=True, vad_filter=True, language=language, beam_size=5,
             )
+            if device not in devices:
+                devices.append(device)
             for seg in segments:
                 for w in (seg.words or []):
                     word = (w.word or "").strip()
@@ -89,6 +179,7 @@ def transcribe(wav_path: str, language_hint: str = "auto") -> dict:
             "source": "asr",
             "engine": "faster-whisper",
             "model": model_name,
+            "devices": devices,
             "language": detected_language,
             "cues": [c.model_dump() for c in cues],
             "words": [w.model_dump() for w in words],
@@ -104,8 +195,7 @@ def back_transcribe(wav_path: str, language: str | None = None) -> str:
     except Exception as exc:  # pragma: no cover - optional dependency
         raise RuntimeError("ASR backend is not installed.") from exc
     try:  # pragma: no cover - requires model download
-        model = _get_model()
-        segments, _info = model.transcribe(
+        segments, _info, _device = _recognize(
             wav_path,
             word_timestamps=False,
             vad_filter=False,

@@ -1,17 +1,17 @@
 # BANCUT
 
-**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.1.1) · [Project handbook](MASTER.md)
+**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.2.0) · [Project handbook](MASTER.md)
 
 BANCUT is a local video editor that detects profanity in Russian and English speech. It opens in your browser, transcribes a video and marks words on a timeline. By default, it fades those words to silence and removes them from the exported subtitles.
 
-You get one video and separate SRT and WebVTT subtitles. FFmpeg copies the picture without re-encoding it. BANCUT adds no watermark or overlays. Graphics already in the video stay visible.
+You get one video and separate SRT and WebVTT subtitles. By default, FFmpeg copies the picture without re-encoding it. BANCUT adds no watermark or overlays. Graphics already in the video stay visible.
 
-## Download v0.1.1
+## Download v0.2.0
 
 | System | Installer | Archive |
 |---|---|---|
-| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Windows-x64.zip) |
-| Linux | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/bancut_0.1.1_all.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.1.1/BANCUT-0.1.1-Linux.zip) |
+| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.0/BANCUT-0.2.0-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.0/BANCUT-0.2.0-Windows-x64.zip) |
+| Linux | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.0/bancut_0.2.0_all.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.0/BANCUT-0.2.0-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.2.0/BANCUT-0.2.0-Linux.zip) |
 
 **First launch requires internet access.** The launcher sets up Python and its dependencies. The first transcription downloads the speech model. The Windows installer is unsigned. Your operating system may warn you or block installation.
 
@@ -24,7 +24,7 @@ Run the EXE and open **BANCUT** from Start. For the ZIP, extract the full folder
 On Ubuntu 24.04 or a compatible system, open a terminal in the folder containing the DEB and run the following commands.
 
 ```sh
-sudo apt install ./bancut_0.1.1_all.deb
+sudo apt install ./bancut_0.2.0_all.deb
 bancut
 ```
 
@@ -36,11 +36,10 @@ Keep the terminal open. If the browser does not open automatically, visit the ad
 
 ## Clean your first video
 
-1. **Choose a video with sound.** Set an optional title and speech language before selecting the file. Analysis starts automatically. The **EN / RU** switch changes the interface only. Your browser remembers the choice.
-2. **Check the marked times.** Click a marker to hear the original audio. In **Transcript**, upload corrected SRT, WebVTT or timed JSON if needed. A TXT file must contain supported timecodes. Review the cleaned text in **Captions**.
-3. **Choose how to handle words** in **Settings → Audio cleanup**. Save the setting. Older projects can still have a different default.
-4. **Review Preflight.** Resolve blocking issues and choose **Auto**, MP4, MOV or WebM. The container has to support the original video codec. For H.264, try MP4.
-5. **Select Render to…** and choose the folder and filename in the desktop dialog. Save starts the job. Cancel leaves the queue unchanged. Keep BANCUT running until it finishes, then check the quality report and play the exported file.
+1. **Import video.** Drop a video with sound or open the file picker. Set the optional title and speech language with the sliders button before importing. Analysis starts automatically. **EN / RU** changes the interface language.
+2. **Review the Timeline.** Drag the waveform, use the arrow keys with the waveform focused, or jump between detections. The player plays the original audio. Use **Transcript** to import corrected SRT, WebVTT or timed JSON if needed. TXT files require supported timecodes. Review the cleaned text in **Captions**.
+3. **Choose Audio cleanup** under **Clean export**. Changes save automatically. Check **Preflight** for warnings and resolve blockers. Use a container that supports the original codec when copying video. MP4 works for H.264.
+4. **Select Export clean video…** and choose a destination. Save queues the render. Cancel leaves the queue unchanged. Keep BANCUT running and check the exported video and quality report before sharing.
 
 | Audio cleanup | Soundtrack | Subtitles |
 |---|---|---|
@@ -52,7 +51,7 @@ Detection depends on transcription accuracy, timing and vocabulary. Listen to th
 
 ### Long recordings
 
-Restart BANCUT after upgrading to v0.1.1 and refresh the studio. Select the downloaded MP4 as usual. The studio saves one project copy and transcribes in ten-minute sections. Version 0.1.1 removes the default 4 GiB upload cap. If you set `BANCUT_MAX_UPLOAD_MB`, set it to `0` before launch to disable that limit.
+Restart BANCUT after upgrading to v0.2.0 and refresh the studio. Select the downloaded MP4 as usual. The studio saves one project copy and transcribes in ten-minute sections. Since v0.1.1, uploads have no default size limit. If you set `BANCUT_MAX_UPLOAD_MB`, set it to `0` before launch to disable that limit.
 
 For six hours with gradual mute, allow space for the project copy plus about 9 GB for analysis and audio files, and room for the exported video at the destination. Use drives that support files over 4 GiB. Check the marked words before sharing.
 
@@ -62,6 +61,16 @@ For six hours with gradual mute, allow space for the project copy plus about 9 G
 - Default project data lives in `data/` for Windows and source checkouts and in `~/.local/share/bancut/data` for Linux packages (unless `XDG_DATA_HOME` is set). Set `BANCUT_DATA_DIR` before launch to change it.
 - Speech recognition runs locally. Edge voices send replacement text to an online service. Automatic voice selection can use Edge. Windows SAPI voices work locally when installed. The placeholder produces test tones. Voices marked as requiring consent need a valid record.
 - Use media you have permission to edit. Keep the studio on localhost. It has no user authentication.
+
+### GPU transcription and rendering
+
+After current jobs finish, restart BANCUT and refresh the studio. BANCUT tries NVIDIA CUDA for speech recognition and falls back to CPU if unavailable. On Windows, `BANCUT.bat` installs cuBLAS in its private environment when it detects a CUDA device. For manual Windows setup, run `python -m pip install nvidia-cublas-cu12` in the same environment. On Linux, make the [GPU libraries](https://github.com/SYSTRAN/faster-whisper#gpu) available before starting Python.
+
+The progress banner shows **GPU (CUDA)** or **CPU** and the current section. **Transcript** shows the device used to generate new transcripts and identifies cached results. Changing the device keeps existing transcripts. Audio extraction, text filtering, caption formatting and mixing still use the CPU. Set `BANCUT_WHISPER_DEVICE` before launch to `cpu` to skip GPU setup or `cuda` to require CUDA. The default is `auto`.
+
+For the fastest export with unchanged picture quality, leave **Clean export → Video** on **Original (fastest)**. For H.264 conversion, choose **GPU · H.264 (NVENC)** with **Auto** (MP4), MP4 or MOV. This requires a compatible NVIDIA card, driver and FFmpeg build with NVENC. BANCUT tries CUDA decoding for compatible sources and can decode on the CPU. Re-encoding can reduce quality. For HDR, rotated, interlaced or odd-sized footage, or if the encoder check fails, choose **Original** with a compatible format.
+
+Uploads now compute the cache key while saving. Identical imports can share recognition and waveform results. Timed JSON imports, transcript loading and exports with many muted words also run faster. Existing projects and caches need no conversion.
 
 ## Run from source
 

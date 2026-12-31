@@ -8,7 +8,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 from . import analysis, config, db, render
 from .destination import Destination
-from .models import Job, RenderRecord
+from .models import Job, RenderRecord, VideoEncoder
 
 
 def _new_id(prefix: str) -> str:
@@ -89,12 +89,14 @@ class JobManager:
     # ------------------------------------------------------------ render
     def submit_render(
         self, project_id: str, variant: str, quality: str, container: str, target: Destination | None = None,
+        video_encoder: VideoEncoder = "copy",
     ) -> tuple[Job, RenderRecord]:
         record = RenderRecord(
             id=_new_id("r_"),
             variant=variant,  # type: ignore[arg-type]
             quality=quality,  # type: ignore[arg-type]
             container=container,  # type: ignore[arg-type]
+            video_encoder=video_encoder,
             export_filename=target.path.name if target else None,
             status="queued",
             message="Queued",

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+from bisect import bisect_left, bisect_right
+from collections.abc import Iterable
 from typing import Any
 
 from .models import Cue, Word
@@ -18,6 +20,23 @@ _VTT_TIME_RE = re.compile(
 )
 _TAG_RE = re.compile(r"<[^>]+>|\{\\[^}]*\}")
 _SENTENCE_END_RE = re.compile(r"[.!?…][\"'»)\]]*$")
+
+
+class TimeIndex:
+    """Narrow timeline scans without reordering overlapping or imported items."""
+
+    def __init__(self, intervals: Iterable[tuple[float, float]]):
+        self.starts = []
+        self.ends = []
+        for start, end in intervals:
+            self.starts.append(start)
+            self.ends.append(max(self.ends[-1], end) if self.ends else end)
+        # Prefix maxima and suffix minima also bound nested or unsorted items.
+        for i in range(len(self.starts) - 2, -1, -1):
+            self.starts[i] = min(self.starts[i], self.starts[i + 1])
+
+    def candidates(self, start: float, end: float) -> slice:
+        return slice(bisect_left(self.ends, start), bisect_right(self.starts, end))
 
 
 def _ms(value: str) -> float:
@@ -179,9 +198,13 @@ def finalize(cues: list[Cue], words: list[Word], source: str) -> dict:
             words = [w for c in cues for w in estimate_words(c)]
         else:
             out: list[Word] = []
+            # Cues are sorted by start. The first prefix whose end reaches
+            # the midpoint is also the first possible match, even for nested cues.
+            times = TimeIndex((c.start - 0.05, c.end + 0.05) for c in cues)
             for w in words:
                 mid = (w.start + w.end) / 2.0
-                cue = next((c for c in cues if c.start - 0.05 <= mid <= c.end + 0.05), None)
+                index = bisect_left(times.ends, mid)
+                cue = cues[index] if index < len(cues) and times.starts[index] <= mid else None
                 out.append(Word(word=w.word, start=w.start, end=w.end, cue_id=cue.id if cue else None, speaker=w.speaker or (cue.speaker if cue else None)))
             words = out
     return {

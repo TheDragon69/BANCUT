@@ -3,24 +3,49 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from weakref import WeakValueDictionary
 
 from . import asr, cache, config, db, ffmpeg, planner, profanity
 from .models import Detection, Project
 from .transcripts import load_cues, load_words
 
 ANALYZER_VERSION = 2
+_locks = WeakValueDictionary()
+_locks_guard = threading.Lock()
+
+
+def _cache_lock(key: str):
+    """Concurrent imports of identical media share a single extraction/recognition."""
+    with _locks_guard:
+        return _locks.setdefault(key, threading.Lock())
 
 
 def _project_dir(project_id: str) -> Path:
     return config.PROJECTS_DIR / project_id
 
 
+def _prepare_waveform(wav: Path, destination: Path) -> None:
+    cached = wav.with_suffix(".peaks.json")
+    with _cache_lock(cached.name):
+        if cached.exists():
+            data = cached.read_bytes()
+        else:
+            data = json.dumps(ffmpeg.analysis_waveform(wav)).encode()
+            tmp = destination.with_suffix(".tmp")
+            tmp.write_bytes(data)
+            tmp.replace(cached)
+    destination.write_bytes(data)
+
+
 def _load_or_create_transcript(
     project: Project,
     analysis_wav: Path,
     audio_hash: str,
+    progress,
 ) -> tuple[dict, bool, float]:
     """Return (transcript, from_cache, elapsed_ms)."""
     started = time.time()
@@ -39,17 +64,27 @@ def _load_or_create_transcript(
         {"kind": "asr", "audio": audio_hash, "model": asr.asr_model_name(), "hint": project.language_hint, "v": 1}
     )
     cached = config.ASR_CACHE_DIR / f"{key}.json"
-    if cached.exists():
-        transcript = json.loads(cached.read_text(encoding="utf-8"))
-        transcript_path.write_text(json.dumps(transcript, ensure_ascii=False), encoding="utf-8")
-        return transcript, True, (time.time() - started) * 1000
-    if not asr.asr_available():
-        raise RuntimeError("Speech recognition is missing. Run BANCUT.bat to install it, then retry analysis.")
-    transcript = asr.transcribe(str(analysis_wav), project.language_hint)
-    transcript["language_hint"] = project.language_hint
-    cached.write_text(json.dumps(transcript, ensure_ascii=False), encoding="utf-8")
-    transcript_path.write_text(json.dumps(transcript, ensure_ascii=False), encoding="utf-8")
-    return transcript, False, (time.time() - started) * 1000
+
+    def report_window(device: str, index: int, total: int) -> None:
+        label = "GPU (CUDA)" if device == "cuda" else "CPU"
+        progress(0.30 + 0.25 * (index - 1) / total, f"Transcribing audio · {label} · {index}/{total}")
+
+    with _cache_lock(key):
+        hit = cached.exists()
+        if hit:
+            data = cached.read_bytes()
+            transcript = json.loads(data)
+        else:
+            if not asr.asr_available():
+                raise RuntimeError("Speech recognition is missing. Run BANCUT.bat to install it, then retry analysis.")
+            transcript = asr.transcribe(str(analysis_wav), project.language_hint, progress_cb=report_window)
+            transcript["language_hint"] = project.language_hint
+            data = json.dumps(transcript, ensure_ascii=False, separators=(",", ":")).encode()
+            tmp = transcript_path.with_suffix(".tmp")
+            tmp.write_bytes(data)
+            tmp.replace(cached)
+    transcript_path.write_bytes(data)
+    return transcript, hit, (time.time() - started) * 1000
 
 
 def analyze_project(project_id: str, progress_cb=None) -> dict:
@@ -67,35 +102,24 @@ def analyze_project(project_id: str, progress_cb=None) -> dict:
     # 1. analysis audio (16 kHz mono) cached by source content hash
     progress(0.08, "Hashing source and preparing analysis audio")
     t0 = time.time()
-    prev_hash = (project.analysis or {}).get("source_hash")
-    audio_cache = config.AUDIO_CACHE_DIR / f"{prev_hash[:24]}.wav" if prev_hash else None
-    if prev_hash and audio_cache and audio_cache.exists():
-        audio_hash = prev_hash
-        analysis_wav = audio_cache
-        audio_cached = True
-    else:
-        audio_hash = cache.file_hash(src)
-        prev_hash = audio_hash
-        audio_cache = config.AUDIO_CACHE_DIR / f"{audio_hash[:24]}.wav"
-        if audio_cache.exists():
-            analysis_wav = audio_cache
-            audio_cached = True
-        else:
+    audio_hash = (project.analysis or {}).get("source_hash") or cache.file_hash(src)
+    analysis_wav = config.AUDIO_CACHE_DIR / f"{audio_hash[:24]}.wav"
+    with _cache_lock(audio_hash):
+        audio_cached = analysis_wav.exists()
+        if not audio_cached:
             tmp_wav = pdir / "analysis_16k.tmp.wav"
             ffmpeg.extract_analysis_audio(src, tmp_wav)
-            tmp_wav.replace(audio_cache)
-            analysis_wav = audio_cache
-            audio_cached = False
+            tmp_wav.replace(analysis_wav)
     timings["audio_ms"] = round((time.time() - t0) * 1000, 1)
 
-    # 2. waveform (for the review UI)
+    # 2–3. Prepare the preview while Whisper runs. Both read the completed WAV.
     waveform_path = pdir / "waveform.json"
-    if not waveform_path.exists():
-        waveform_path.write_text(json.dumps(ffmpeg.analysis_waveform(analysis_wav)), encoding="utf-8")
-
-    # 3. transcript: uploaded/ASR
     progress(0.30, "Resolving transcript" if project.transcript_filename else "Transcribing audio")
-    transcript, transcript_cached, transcript_ms = _load_or_create_transcript(project, analysis_wav, audio_hash)
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="bancut-waveform") as pool:
+        peaks = None if waveform_path.exists() else pool.submit(_prepare_waveform, analysis_wav, waveform_path)
+        transcript, transcript_cached, transcript_ms = _load_or_create_transcript(project, analysis_wav, audio_hash, progress)
+        if peaks:
+            peaks.result()
     timings["transcript_ms"] = round(transcript_ms, 1)
 
     # 4. detection (cached by transcript + lexicon versions)
@@ -117,13 +141,16 @@ def analyze_project(project_id: str, progress_cb=None) -> dict:
         }
     )
     cached_path = config.DETECT_CACHE_DIR / f"{det_key}.json"
-    if cached_path.exists():
-        raw = json.loads(cached_path.read_text(encoding="utf-8"))
-        detections = [Detection(**d) for d in raw]
-        detect_cached = True
-    else:
-        detections = profanity.detect_words(words, source=source, language_hint=project.language_hint)
-        cached_path.write_text(json.dumps([d.model_dump() for d in detections], ensure_ascii=False), encoding="utf-8")
+    with _cache_lock(det_key):
+        if cached_path.exists():
+            raw = json.loads(cached_path.read_bytes())
+            detections = [Detection(**d) for d in raw]
+            detect_cached = True
+        else:
+            detections = profanity.detect_words(words, source=source, language_hint=project.language_hint)
+            tmp = pdir / "detections.tmp"
+            tmp.write_text(json.dumps([d.model_dump() for d in detections], ensure_ascii=False), encoding="utf-8")
+            tmp.replace(cached_path)
     if not words:
         warnings.append("No speech detected in the video.")
     elif not detections:
@@ -149,6 +176,7 @@ def analyze_project(project_id: str, progress_cb=None) -> dict:
         "transcript_source": transcript.get("source"),
         "transcript_engine": transcript.get("engine"),
         "asr_model": transcript.get("model"),
+        "asr_devices": transcript.get("devices", []),
         "word_count": len(words),
         "cue_count": len(cues),
         "detection_count": len(detections),

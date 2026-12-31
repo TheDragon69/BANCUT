@@ -1,3 +1,4 @@
+import Icon from './Icon';
 import { useI18n } from '../i18n';
 import { useEffect, useState } from 'react';
 import { api, errorLines } from '../api';
@@ -82,7 +83,7 @@ export default function CaptionsPanel({ projectId, refreshToken }: Props) {
           {copied ? t('common.copied') : t('common.copy')}
         </button>
         <button type="button" className="btn small ghost" onClick={download} disabled={!text}>
-          ⬇ {t('common.download')}
+          <Icon name="download" size={15} />{t('common.download')}
         </button>
       </div>
       {error && <div className="inline-error">{error}</div>}

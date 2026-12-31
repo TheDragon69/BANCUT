@@ -78,6 +78,57 @@ def test_build_edits_for_each_variant():
     assert render._build_edits(project, "adult") == []
 
 
+def test_nvenc_container_and_decoder_fallback(monkeypatch, demo_video):
+    project = _project_with_codec("vp8")
+    assert render.resolve_container(project, "auto", "h264_nvenc") == "mp4"
+    assert render.resolve_container(project, "mov", "h264_nvenc") == "mov"
+    with pytest.raises(render.RenderError, match="MP4 or MOV"):
+        render.resolve_container(project, "webm", "h264_nvenc")
+    with pytest.raises(render.RenderError, match="adult"):
+        render.resolve_container(project, "mp4", "h264_nvenc", "adult")
+
+    calls = []
+
+    def probe(args, **kwargs):
+        calls.append(args)
+        if "-hwaccel" in args:
+            raise render.ffmpeg.FFmpegError("unsupported decoder")
+
+    info = render.ffmpeg.stream_info(demo_video)
+    monkeypatch.setattr(render.ffmpeg, "ffmpeg", probe)
+    decode, encode = render._nvenc_options(demo_video, info)
+    assert not decode and "h264_nvenc" in encode and "yuv420p" in encode
+    assert len(calls) == 2 and "cuda" in calls[0]
+    assert all("h264_nvenc" in args and "-frames:v" in args for args in calls)
+    render._video_stream(info)["color_transfer"] = "smpte2084"
+    with pytest.raises(render.RenderError, match="HDR"):
+        render._nvenc_options(demo_video, info)
+    assert len(calls) == 2
+
+
+def test_clean_envelope_skips_inactive_groups_and_preserves_fades():
+    import numpy as np
+
+    slots = [make_slot(str(i), i * 0.1, i * 0.1 + 0.09, clean_action="mute") for i in range(24)]
+    project = make_project(slots=slots)
+    edits = render._build_edits(project, "clean")
+    # Compare every millisecond against independent, overlapping word fades.
+    expr = render._clean_envelope(project, edits)
+    proc = render.ffmpeg.ffmpeg([
+        "-f", "lavfi", "-i", "aevalsrc=1:s=48000:d=2.5",
+        "-af", f"asetnsamples=n=48:p=0,volume=volume='{expr}':eval=frame",
+        "-f", "f32le", "-",
+    ])
+    actual = np.frombuffer(proc.stdout, dtype="<f4")[::48]
+    times = np.arange(2500) / 1000
+    expected = np.ones_like(times)
+    for edit in edits:
+        distance = np.maximum(edit["start"] - times, times - edit["end"])
+        gain = 0.4 + distance * np.where(distance > 0, 0.6 / 0.025, 0.4 / 0.0225)
+        expected = np.minimum(expected, gain.clip(0, 1))
+    np.testing.assert_allclose(actual, expected, atol=1e-6)
+
+
 def test_build_edits_validation_errors():
     substitute_empty = make_project(
         slots=[make_slot("s", 1.0, 2.0, action="substitute", clean_text="   ")]

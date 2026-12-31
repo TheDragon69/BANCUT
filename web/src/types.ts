@@ -4,6 +4,7 @@ export type CleanAction = 'keep' | 'mute' | 'bleep' | 'substitute';
 export type Variant = 'edited' | 'clean' | 'adult';
 export type Quality = 'draft' | 'final';
 export type Container = 'mp4' | 'mov' | 'webm';
+export type VideoEncoder = 'copy' | 'h264_nvenc';
 export type Status = 'pass' | 'warn' | 'fail' | 'skipped';
 
 export interface MediaInfo {
@@ -163,6 +164,7 @@ export interface RenderRecord {
   variant: Variant;
   quality: Quality;
   container: Container;
+  video_encoder: VideoEncoder;
   status: 'queued' | 'running' | 'done' | 'failed';
   progress: number;
   message: string;
@@ -306,6 +308,7 @@ export interface CacheStats {
 
 export interface Transcript {
   source: string;
+  devices?: string[];
   engine?: string | null;
   model?: string | null;
   language?: string | null;

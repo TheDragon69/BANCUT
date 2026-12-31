@@ -103,3 +103,24 @@ def test_do_not_overwrite_new_file_at_destination(tmp_path):
     with pytest.raises(FileExistsError):
         target.publish(temp)
     assert path.read_bytes() == b"another export"
+
+
+def test_nvenc_failure_keeps_original_destination(local_client, demo_video, monkeypatch, tmp_path):
+    pid, _ = upload_project(local_client, demo_video, mode="clean")
+    export = tmp_path / "previous.mp4"
+    export.write_bytes(b"untouched")
+    monkeypatch.setattr(destination, "choose_video", lambda *_: export)
+
+    def unavailable(args, **kwargs):
+        assert "h264_nvenc" in args
+        raise ffmpeg.FFmpegError("No compatible device")
+
+    monkeypatch.setattr(ffmpeg, "ffmpeg", unavailable)
+    url = f"/api/projects/{pid}/render"
+    body = {"video_encoder": "h264_nvenc", "choose_destination": True}
+    assert local_client.post(url, json={**body, "container": "webm"}).status_code == 422
+    assert not db.get_project(pid).renders
+    result = local_client.post(url, json=body).json()
+    job = wait_job(local_client, result["job"]["id"])
+    assert job["status"] == "failed" and "NVENC" in job["error"]
+    assert list(tmp_path.iterdir()) == [export] and export.read_bytes() == b"untouched"

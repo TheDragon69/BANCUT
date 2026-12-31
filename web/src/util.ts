@@ -58,6 +58,6 @@ export function parseList(text: string): string[] {
 
 export function niceStep(span: number): number {
   const raw = span / 8;
-  const candidates = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
-  return candidates.find((c) => c >= raw) ?? 600;
+  const candidates = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
+  return candidates.find((c) => c >= raw) ?? Math.ceil(raw);
 }

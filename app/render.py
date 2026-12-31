@@ -1,4 +1,4 @@
-"""Render pipeline: TTS fitting, FFmpeg filter-graph mix with copied video, stems, captions and QC."""
+"""Render pipeline: TTS fitting, FFmpeg mix, video copy or NVENC, stems, captions and QC."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import captions as captions_mod
-from . import config, db, ffmpeg
+from . import cache, config, db, ffmpeg
 from .destination import Destination
 from .models import (
     CleanAction,
@@ -23,6 +23,7 @@ from .models import (
     RenderOutputs,
     RenderRecord,
     Slot,
+    VideoEncoder,
     Voice,
 )
 from .planner import compute_plan_hash, effective_action, effective_text, tts_slots
@@ -56,10 +57,17 @@ def project_dir(project_id: str) -> Path:
     return config.PROJECTS_DIR / project_id
 
 
-def resolve_container(project: Project, requested: str | None) -> Container:
+def resolve_container(project: Project, requested: str | None,
+                      video_encoder: VideoEncoder = "copy", variant: str = "clean") -> Container:
     media = project.media
     if not media or not media.video_codec:
         raise RenderError("Project has no video stream.")
+    if video_encoder == "h264_nvenc":
+        if variant == "adult":
+            raise RenderError("The adult master must copy the original video.")
+        if requested not in (None, "auto", "mp4", "mov"):
+            raise RenderError("H.264 NVENC requires MP4 or MOV.")
+        return "mov" if requested == "mov" else "mp4"
     codec = media.video_codec.lower()
     if not requested or requested == "auto":
         return "webm" if codec in {"vp8", "vp9", "av1"} else "mp4"
@@ -77,6 +85,13 @@ def resolve_container(project: Project, requested: str | None) -> Container:
 
 
 def _envelope_expr(regions: list[tuple[float, float, float]], ramp: float = 0.015) -> str:
+    if len(regions) > 8:
+        ordered = sorted(regions)
+        mid = len(ordered) // 2
+        # Preserve the earliest matching edit at touching boundaries.
+        left = _envelope_expr(ordered[:mid], ramp)
+        right = _envelope_expr(ordered[mid:], ramp)
+        return f"if(lte(t,{ordered[mid - 1][1]:.4f}),{left},{right})"
     expr = "1"
     for start, end, gain in reversed(sorted(regions)):
         dur = max(0.0, end - start)
@@ -95,7 +110,7 @@ def _envelope_expr(regions: list[tuple[float, float, float]], ramp: float = 0.01
 def _clean_envelope(project: Project, edits: list[dict]) -> str:
     """Fade each muted word independently, even within a grouped edit."""
     detections = {d.id: d for d in project.detections}
-    curves: list[str] = []
+    curves: list[tuple[float, float, str]] = []
     for edit in edits:
         mute = edit["kind"] == "mute"
         intervals = []
@@ -114,19 +129,30 @@ def _clean_envelope(project: Project, edits: list[dict]) -> str:
                 inner = MUTE_EDGE_GAIN / fade
                 outer = (1 - MUTE_EDGE_GAIN) / MUTE_OUTER_SECONDS
                 slope = f"if(between(t,{start:.6f},{end:.6f}),{inner:.6f},{outer:.6f})"
-                curves.append(f"clip({MUTE_EDGE_GAIN}+{distance}*{slope},0,1)")
+                curve = f"clip({MUTE_EDGE_GAIN}+{distance}*{slope},0,1)"
             else:
                 # A bleep or replacement must still fully mask the source voice.
-                curves.append(f"clip(({distance}-0.001)/0.015,0,1)")
+                curve = f"clip(({distance}-0.001)/0.015,0,1)"
+            padding = MUTE_OUTER_SECONDS + 0.001  # also cover expression rounding
+            curves.append((start - padding, end + padding, curve))
 
-    # Use the quieter gain where fades meet. Balance the expression tree so
-    # adjacent detections do not exhaust FFmpeg's expression nesting limit.
+    # FFmpeg evaluates only the selected if() branch. Skip entire groups of
+    # inactive fades, but still take the quieter gain wherever two groups meet.
+    curves.sort()
     while len(curves) > 1:
-        curves = [
-            f"min({curves[i]},{curves[i + 1]})" if i + 1 < len(curves) else curves[i]
-            for i in range(0, len(curves), 2)
-        ]
-    return curves[0] if curves else "1"
+        parents = []
+        for i in range(0, len(curves) - 1, 2):
+            start, left_end, left = curves[i]
+            right_start, end, right = curves[i + 1]
+            if left_end <= right_start:
+                expr = f"if(lt(t,{right_start:.6f}),{left},{right})"
+            else:
+                expr = f"min(if(lte(t,{left_end:.6f}),{left},1),if(gte(t,{right_start:.6f}),{right},1))"
+            parents.append((start, max(left_end, end), expr))
+        if len(curves) % 2:
+            parents.append(curves[-1])
+        curves = parents
+    return curves[0][2] if curves else "1"
 
 
 def _build_edits(project: Project, variant: str) -> list[dict]:
@@ -166,8 +192,13 @@ def _build_edits(project: Project, variant: str) -> list[dict]:
     return edits
 
 
+def _video_stream(info: dict) -> dict:
+    return next((s for s in info.get("streams", []) if s.get("codec_type") == "video"
+                 and not s.get("disposition", {}).get("attached_pic")), {})
+
+
 def _video_signature(info: dict) -> dict:
-    stream = next((s for s in info.get("streams", []) if s.get("codec_type") == "video"), {})
+    stream = _video_stream(info)
     return {
         "codec": stream.get("codec_name"),
         "width": stream.get("width"),
@@ -175,6 +206,33 @@ def _video_signature(info: dict) -> dict:
         "fps": stream.get("avg_frame_rate"),
         "pix_fmt": stream.get("pix_fmt"),
     }
+
+
+def _nvenc_options(src: Path, info: dict) -> tuple[list[str], list[str]]:
+    """Test the actual decoder/encoder pair before synthesis or opening outputs."""
+    stream = _video_stream(info)
+    if (stream.get("color_transfer") in {"smpte2084", "arib-std-b67"}
+            or any(side.get("rotation") for side in stream.get("side_data_list", []))
+            or stream.get("field_order") not in (None, "unknown", "progressive")
+            or any(stream.get(k, 0) % 2 for k in ("width", "height"))):
+        raise RenderError("Use original video for HDR, rotated, interlaced or odd-sized footage.")
+
+    encode = ["-c:v", "h264_nvenc", "-preset", "p4", "-tune", "hq", "-rc", "vbr",
+              "-cq", "18", "-b:v", "0", "-fps_mode", "passthrough"]
+    # Keep decoded 8-bit 4:2:0 frames on the GPU. Other sources need pixel
+    # conversion or a software decoder, but still use NVENC for the encode.
+    modes = [([], [*encode, "-pix_fmt", "yuv420p"])]
+    if stream.get("pix_fmt") == "yuv420p":
+        modes.insert(0, (["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"], encode))
+    for decode, output in modes:
+        try:
+            ffmpeg.ffmpeg([*decode, "-i", str(src), "-map", "0:V:0", "-frames:v", "1",
+                           *output, "-f", "null", "-"], timeout=20)
+            return decode, output
+        except ffmpeg.FFmpegError as exc:
+            if not decode:
+                raise RenderError("NVENC could not encode this video. Check FFmpeg and the NVIDIA driver "
+                                  "or choose original video.") from exc
 
 
 def _render_edited(
@@ -190,6 +248,12 @@ def _render_edited(
     """Render edited/clean variants. Returns details used by QC."""
     src = project_dir(project.id) / project.source_path
     edits = _build_edits(project, variant)
+    decode, encode = [], ["-c:v", "copy"]
+    src_info = None
+    if record.video_encoder == "h264_nvenc":
+        progress(0.06, "Checking NVIDIA hardware encoding")
+        src_info = ffmpeg.stream_info(src)
+        decode, encode = _nvenc_options(src, src_info)
     fits: dict[str, FitInfo] = {}
     engines: set[str] = set()
 
@@ -216,6 +280,7 @@ def _render_edited(
         try:
             future_map = {pool.submit(_prepare, edit): edit for edit in tts_edits}
             completed = 0
+            next_update = 0.0
             for fut in as_completed(future_map):
                 edit = future_map[fut]
                 slot: Slot = edit["slot"]
@@ -231,11 +296,15 @@ def _render_edited(
                 fits[slot.id] = fit
                 engines.add(fit.provider)
                 completed += 1
-                progress(
-                    0.10 + 0.45 * completed / len(tts_edits),
-                    f"Synthesized {slot.id} ({completed}/{len(tts_edits)})",
-                )
-                db.update_slot_fits(project.id, fits)
+                # Cached takes can finish in bursts. Each update rewrites the
+                # entire project, so coalesce them and always flush the last one.
+                if completed == len(tts_edits) or time.monotonic() >= next_update:
+                    progress(
+                        0.10 + 0.45 * completed / len(tts_edits),
+                        f"Synthesized {slot.id} ({completed}/{len(tts_edits)})",
+                    )
+                    db.update_slot_fits(project.id, fits)
+                    next_update = time.monotonic() + 0.25
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
     else:
@@ -248,7 +317,7 @@ def _render_edited(
     regions = [(e["start"], e["end"], e["gain"]) for e in edits]
     input_edits = [e for e in edits if e["kind"] in ("bleep", "tts")]
 
-    args: list[str] = ["-i", str(src)]
+    args: list[str] = [*decode, "-i", str(src)]
     filter_parts: list[str] = []
     orig_chain = (
         "[0:a:0]aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
@@ -328,8 +397,7 @@ def _render_edited(
         args += ["-filter_complex_script" if legacy else "-/filter_complex", str(graph)]
     else:
         args += ["-filter_complex", filter_complex]
-    # Output 1: final video with copied video stream.
-    args += ["-map", "0:v:0", "-map", "[mix_a]", "-c:v", "copy", *audio_codec, "-max_muxing_queue_size", "4096"]
+    args += ["-map", "0:V:0", "-map", "[mix_a]", *encode, *audio_codec, "-max_muxing_queue_size", "4096"]
     if container in ("mp4", "mov"):
         args += ["-movflags", "+faststart"]
     args += [str(video_out)]
@@ -341,13 +409,14 @@ def _render_edited(
     if input_edits:
         args += ["-map", "[ins_stem]", "-c:a", "pcm_s16le", str(stem_ins_out)]
 
-    progress(0.68, "Mixing audio and muxing copied video")
+    progress(0.68, "Mixing audio and encoding H.264 on GPU (NVENC)" if src_info else "Mixing audio and muxing copied video")
     ffmpeg.ffmpeg(args, timeout=None)
     if not video_out.exists():
         raise RenderError("FFmpeg did not produce the output video.")
 
     return {
         "edits": edits,
+        "src_info": src_info,
         "fits": fits,
         "has_inserts": bool(input_edits),
         "video_out": video_out,
@@ -377,7 +446,7 @@ def _render_adult(project: Project, container: Container, render_dir: Path, prog
         audio_codec = ["-c:a", "libopus", "-b:a", "192k"]
     else:
         audio_codec = ["-c:a", "aac", "-b:a", "256k"]
-    args = ["-i", str(src), "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", *audio_codec,
+    args = ["-i", str(src), "-map", "0:V:0", "-map", "0:a:0?", "-c:v", "copy", *audio_codec,
             "-max_muxing_queue_size", "4096"]
     if container in ("mp4", "mov"):
         args += ["-movflags", "+faststart"]
@@ -471,23 +540,36 @@ def _build_qc(
     add("consent", "Voice consent", "fail" if consent_problem else ("pass" if tts_edits or not is_adult else "pass"),
         f"Voice '{consent_problem}' lacks a valid consent record." if consent_problem else "No consent-restricted voice is used without a valid record.")
 
-    # --- video copied
+    # Probe the video while FFmpeg scans the exported audio. Reuse the same
+    # output probe for duration instead of opening the whole container again.
     out_sig: dict = {}
-    try:
-        src_info = ffmpeg.stream_info(src)
-        out_info = ffmpeg.stream_info(video_out)
-        src_sig = _video_signature(src_info)
-        out_sig = _video_signature(out_info)
-        copied = all(src_sig[k] == out_sig[k] for k in ("codec", "width", "height", "fps"))
-        add("video_copied", "Video stream copied", "pass" if copied else "fail",
-            f"Video stream matches source ({out_sig.get('codec')} {out_sig.get('width')}x{out_sig.get('height')} @ {out_sig.get('fps')}) and was muxed with -c:v copy."
-            if copied else f"Video stream mismatch: source {src_sig} vs output {out_sig}.",
-            value=out_sig.get("codec"))
-    except Exception as exc:
-        add("video_copied", "Video stream copied", "fail", f"Could not verify streams: {exc}")
+    out_duration = None
+    gpu = record.video_encoder == "h264_nvenc"
+    check_id, label = ("video_encoded", "GPU video encoding") if gpu else ("video_copied", "Video stream copied")
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="bancut-qc") as pool:
+        loudness = pool.submit(ffmpeg.measure_loudness, video_out)
+        source = None if details.get("src_info") else pool.submit(ffmpeg.stream_info, src)
+        try:
+            out_info = ffmpeg.stream_info(video_out)
+            out_duration = ffmpeg.media_info(video_out, out_info).duration
+            src_sig = _video_signature(source.result() if source else details["src_info"])
+            out_sig = _video_signature(out_info)
+            dimensions = all(src_sig[k] and src_sig[k] == out_sig[k] for k in ("width", "height"))
+            if gpu:
+                valid = dimensions and out_sig["codec"] == "h264"
+                message = "NVENC produced H.264 at the original resolution."
+            else:
+                valid = dimensions and all(src_sig[k] == out_sig[k] for k in ("codec", "fps"))
+                message = (f"Video stream matches source ({out_sig['codec']} {out_sig['width']}x{out_sig['height']} "
+                           f"@ {out_sig['fps']}) and was muxed with -c:v copy.")
+            add(check_id, label, "pass" if valid else "fail",
+                message if valid else f"Video stream mismatch: source {src_sig} vs output {out_sig}.",
+                value=out_sig["codec"])
+        except Exception as exc:
+            add(check_id, label, "fail", f"Could not verify streams: {exc}")
+        loud = loudness.result()
 
     # --- loudness + true peak
-    loud = ffmpeg.measure_loudness(video_out)
     integrated = loud.get("integrated_lufs")
     true_peak = loud.get("true_peak_dbtp")
     if integrated is None:
@@ -517,11 +599,6 @@ def _build_qc(
 
     # --- duration
     src_duration = media.duration if media else 0.0
-    out_duration = None
-    try:
-        out_duration = ffmpeg.probe_media(video_out).duration
-    except Exception:
-        pass
     if out_duration is None:
         add("duration", "Duration match", "warn", "Could not probe output duration.")
     else:
@@ -628,11 +705,16 @@ def _build_qc(
         try:
             recalls: list[float] = []
             misses: list[str] = []
+            recognized: dict[tuple[str, str], str] = {}
             for edit in tts_edits:
                 audio_path = edit.get("audio_path")
                 if not audio_path or not Path(audio_path).exists():
                     continue
-                heard = asr_mod.back_transcribe(str(audio_path), edit["slot"].language)
+                language = edit["slot"].language
+                key = (cache.file_hash(audio_path), language)
+                if key not in recognized:
+                    recognized[key] = asr_mod.back_transcribe(str(audio_path), language)
+                heard = recognized[key]
                 recall = asr_mod.word_recall(edit["text"], heard)
                 recalls.append(recall)
                 if recall < BACK_ASR_TARGET:
@@ -669,6 +751,7 @@ def _build_qc(
         "tts_spans": len(tts_edits),
         "render_time_s": round(duration_ms / 1000.0, 2),
         "video_codec": out_sig.get("codec"),
+        "video_encoder": record.video_encoder,
         "back_asr_recall": back_asr_mean,
     }
     return QCReport(
@@ -712,7 +795,7 @@ def render_project(
 
     temporary: Path | None = None
     try:
-        container = resolve_container(project, container_requested)
+        container = resolve_container(project, container_requested, record.video_encoder, variant)
         record.container = container
         record.plan_hash = compute_plan_hash(project)
         update(0.04, "Preparing render")

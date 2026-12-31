@@ -3,6 +3,7 @@ import type {
   CaptionsPreview,
   Consent,
   Container,
+  VideoEncoder,
   Health,
   Job,
   Language,
@@ -110,11 +111,11 @@ export const api = {
   },
   getWaveform: (id: string) => request<number[]>(`/api/projects/${id}/waveform`),
 
-  startRender: (projectId: string, container: Container | 'auto') =>
+  startRender: (projectId: string, container: Container | 'auto', video_encoder: VideoEncoder) =>
     request<{ job: Job; render: RenderRecord } | undefined>(
       `/api/projects/${projectId}/render`,
       json('POST', {
-        variant: 'clean', quality: 'final', container,
+        variant: 'clean', quality: 'final', container, video_encoder,
         choose_destination: true, ui_language: currentLang(),
       }),
     ),

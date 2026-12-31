@@ -60,10 +60,10 @@ def _fraction(value: str | None) -> float | None:
 
 
 def probe_media(path: str | Path) -> MediaInfo:
-    proc = ffprobe(
-        ["-show_format", "-show_streams", "-of", "json", str(path)]
-    )
-    data = json.loads(proc.stdout.decode("utf-8", errors="replace") or "{}")
+    return media_info(path, stream_info(path))
+
+
+def media_info(path: str | Path, data: dict) -> MediaInfo:
     streams = data.get("streams", [])
     fmt = data.get("format", {})
     video = next((s for s in streams if s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")), None)
@@ -145,8 +145,8 @@ def analysis_waveform(path: Path, buckets: int = 480) -> list[float]:
         peaks = []
         for frames in np.diff(edges):
             raw = wav.readframes(int(frames))
-            samples = np.frombuffer(raw, dtype="<i2").astype(np.int32)
-            peaks.append(int(np.abs(samples).max(initial=0)))
+            samples = np.frombuffer(raw, dtype="<i2")
+            peaks.append(max(int(samples.max(initial=0)), -int(samples.min(initial=0))))
     top = max(peaks) or 1
     return [round(peak / top, 3) for peak in peaks]
 

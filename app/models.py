@@ -12,6 +12,7 @@ CleanAction = Literal["keep", "mute", "bleep", "substitute"]
 Variant = Literal["edited", "clean", "adult"]
 Quality = Literal["draft", "final"]
 Container = Literal["mp4", "mov", "webm"]
+VideoEncoder = Literal["copy", "h264_nvenc"]
 
 
 class MediaInfo(BaseModel):
@@ -177,6 +178,7 @@ class RenderRecord(BaseModel):
     variant: Variant
     quality: Quality
     container: Container
+    video_encoder: VideoEncoder = "copy"
     status: Literal["queued", "running", "done", "failed"] = "queued"
     progress: float = 0.0
     message: str = ""

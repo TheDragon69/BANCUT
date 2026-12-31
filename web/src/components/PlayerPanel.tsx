@@ -3,22 +3,37 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { sourceUrl } from '../api';
 import type { Detection } from '../types';
 import { fmtClock } from '../util';
+import Icon from './Icon';
 import Timeline from './Timeline';
 
 interface Props {
+  active: boolean;
   projectId: string;
   duration: number;
   waveform: number[];
   detections: Detection[];
 }
 
-export default function PlayerPanel({ projectId, duration, waveform, detections }: Props) {
+export default function PlayerPanel({ active, projectId, duration, waveform, detections }: Props) {
   const { t } = useI18n();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [time, setTime] = useState(0);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [volume, setVolume] = useState(1);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [mediaDuration, setMediaDuration] = useState(duration);
+
+  useEffect(() => {
+    const updateFullscreen = () => setFullscreen(document.fullscreenElement === videoRef.current);
+    document.addEventListener('fullscreenchange', updateFullscreen);
+    return () => document.removeEventListener('fullscreenchange', updateFullscreen);
+  }, []);
+
+  useEffect(() => {
+    if (!active) videoRef.current?.pause();
+  }, [active]);
 
   useEffect(() => {
     if (duration > 0) setMediaDuration((cur) => (cur > 0 ? cur : duration));
@@ -45,7 +60,9 @@ export default function PlayerPanel({ projectId, duration, waveform, detections 
     const v = videoRef.current;
     if (!v) return;
     if (v.paused) {
-      void v.play().catch(() => undefined);
+      void v.play().catch(err => {
+        if (err.name !== 'AbortError') setFailed(true);
+      });
     } else {
       v.pause();
     }
@@ -53,12 +70,19 @@ export default function PlayerPanel({ projectId, duration, waveform, detections 
 
   const toggleMute = () => {
     const v = videoRef.current;
-    const next = !muted;
+    const next = !(muted || !volume);
+    if (v && !volume) v.volume = 1;
     setMuted(next);
     if (v) v.muted = next;
   };
 
   const total = mediaDuration > 0 ? mediaDuration : duration;
+
+  const next = detections.findIndex(d => d.start > time + 0.01);
+  const previous = detections.findIndex(d => d.start >= time - 0.01);
+  const prev = previous < 0 ? detections.length - 1 : previous - 1;
+  const volumeLabel = muted || !volume ? t('player.unmute') : t('player.mute');
+  const playLabel = playing ? t('player.pauseAria') : t('player.playAria');
 
   return (
     <div className="player-panel">
@@ -67,7 +91,15 @@ export default function PlayerPanel({ projectId, duration, waveform, detections 
           ref={videoRef}
           className="player-video"
           src={sourceUrl(projectId)}
-          controls
+          onClick={() => {
+            if (!document.fullscreenElement) togglePlay();
+          }}
+          onError={() => setFailed(true)}
+          onVolumeChange={e => {
+            setVolume(e.currentTarget.volume);
+            setMuted(e.currentTarget.muted);
+          }}
+          controls={fullscreen}
           playsInline
           preload="metadata"
           onLoadedMetadata={(e) => {
@@ -81,24 +113,40 @@ export default function PlayerPanel({ projectId, duration, waveform, detections 
           onPause={() => setPlaying(false)}
           onEnded={() => setPlaying(false)}
         />
+        {failed && <p role="alert">{t('player.unsupported')}</p>}
       </div>
-
       <div className="player-controls">
-        <button type="button" className="btn small primary" onClick={togglePlay} aria-label={playing ? t('player.pauseAria') : t('player.playAria')}>
-          {playing ? t('player.pause') : t('player.play')}
+        <button className="icon-btn" title={t('player.previous')} aria-label={t('player.previous')}
+          disabled={prev < 0} onClick={() => seek(detections[prev].start)}><Icon name="previous" /></button>
+        <button className="icon-btn" title={playLabel} aria-label={playLabel} disabled={failed} onClick={togglePlay}>
+          <Icon name={playing ? 'pause' : 'play'} size={21} />
         </button>
-        <button type="button" className="btn small ghost" onClick={toggleMute} aria-pressed={muted}>
-          {muted ? t('player.unmute') : t('player.mute')}
-        </button>
+        <button className="icon-btn" title={t('player.next')} aria-label={t('player.next')}
+          disabled={next < 0} onClick={() => seek(detections[next].start)}><Icon name="next" /></button>
         <span className="player-clock mono">
           {fmtClock(time)} <span className="muted">/ {fmtClock(total)}</span>
         </span>
         <span className="spacer" />
-        <span className="muted small-text">
-          {t('player.hint')}
-        </span>
+        <button className="icon-btn" title={volumeLabel} aria-label={volumeLabel} onClick={toggleMute}>
+          <Icon name={muted || !volume ? 'muted' : 'speaker'} />
+        </button>
+        <input className="volume" type="range" min="0" max="1" step="0.05" value={muted ? 0 : volume}
+          aria-label={t('player.volume')} onChange={e => {
+            if (videoRef.current) {
+              videoRef.current.muted = false;
+              videoRef.current.volume = e.currentTarget.valueAsNumber;
+            }
+          }} />
+        <select className="speed" aria-label={t('player.speed')} defaultValue="1" onChange={event => {
+          if (videoRef.current) videoRef.current.playbackRate = Number(event.target.value);
+        }}>
+          {[0.5, 0.75, 1, 1.25, 1.5, 2].map(rate => <option value={rate} key={rate}>{rate}×</option>)}
+        </select>
+        {document.fullscreenEnabled && <button className="icon-btn" title={t('player.fullscreen')}
+          aria-label={t('player.fullscreen')} onClick={() => void videoRef.current?.requestFullscreen().catch(() => undefined)}>
+          <Icon name="fullscreen" />
+        </button>}
       </div>
-
       <Timeline
         duration={total}
         waveform={waveform}

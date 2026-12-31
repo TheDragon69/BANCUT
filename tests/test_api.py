@@ -225,9 +225,11 @@ def test_upload_validation_errors(client, demo_video, tmp_path):
 def test_video_only_upload_transcribes_and_detects(client, demo_video, monkeypatch):
     from app.transcripts import parse_transcript
 
-    def transcribe(path, hint):
+    def transcribe(path, hint, progress_cb):
         assert Path(path).exists() and hint == "auto"
-        return {**parse_transcript("speech.srt", DEMO_SRT.encode()), "source": "asr", "engine": "faster-whisper"}
+        progress_cb("cuda", 1, 2)
+        return {**parse_transcript("speech.srt", DEMO_SRT.encode()), "source": "asr",
+                "engine": "faster-whisper", "devices": ["cuda"]}
 
     monkeypatch.setattr(asr, "asr_available", lambda: True)
     monkeypatch.setattr(asr, "transcribe", transcribe)
@@ -237,6 +239,7 @@ def test_video_only_upload_transcribes_and_detects(client, demo_video, monkeypat
     assert wait_job(client, res.json()["job"]["id"])["status"] == "done"
     project = _project(client, pid)
     assert project["analysis"]["transcript_source"] == "asr"
+    assert project["analysis"]["asr_devices"] == ["cuda"]
     assert project["transcript_filename"] is None
     assert len(project["slots"]) == 3
     assert project["preflight"]["variants"]["clean"]["ready"]
@@ -793,6 +796,25 @@ def test_many_adjacent_words_render_with_a_large_filter_graph(client, demo_video
     assert result["outputs"]["video"]
 
 
+def test_identical_fitted_takes_share_recognition_but_keep_both_checks(client, demo_video, monkeypatch):
+    from unittest.mock import Mock
+
+    transcript = "1\n00:00:01,000 --> 00:00:02,000\nshit\n\n2\n00:00:04,000 --> 00:00:05,000\nshit\n"
+    pid, _ = upload_project(client, demo_video, transcript, mode="clean")
+    client.patch(f"/api/projects/{pid}", json={"tts_provider": "placeholder"}).raise_for_status()
+    for slot in _project(client, pid)["slots"]:
+        client.patch(f"/api/projects/{pid}/slots/{slot['id']}",
+                     json={"clean_action": "substitute", "clean_text": "oops"}).raise_for_status()
+    hear = Mock(return_value="oops")
+    monkeypatch.setattr(asr, "asr_available", lambda: True)
+    monkeypatch.setattr(asr, "back_transcribe", hear)
+    result = _render(client, pid, "clean")
+    hear.assert_called_once()
+    assert result["qc"]["metrics"]["tts_spans"] == 2
+    assert "across 2 span" in _checks(result)["back_asr"]["detail"]
+    assert all(slot["fit"] for slot in _project(client, pid)["slots"])
+
+
 def test_end_to_end_renders_edited_clean_adult(client, demo_video, monkeypatch):
     pid, initial = _prepare_render_project(client, monkeypatch, demo_video)
     project = _project(client, pid)
@@ -1098,10 +1120,15 @@ def test_streamed_video_limits_and_cleanup(client, monkeypatch):
 
 
 def test_studio_video_stream(client, demo_video, monkeypatch):
+    from app import cache
     from app.transcripts import parse_transcript
 
+    def unexpected_read(*_):
+        raise AssertionError("second source read")
+
+    monkeypatch.setattr(cache, "file_hash", unexpected_read)
     monkeypatch.setattr(asr, "asr_available", lambda: True)
-    monkeypatch.setattr(asr, "transcribe", lambda path, hint: parse_transcript("demo.srt", DEMO_SRT.encode()))
+    monkeypatch.setattr(asr, "transcribe", lambda path, hint, progress_cb: parse_transcript("demo.srt", DEMO_SRT.encode()))
     video = demo_video.read_bytes()
     response = client.post(
         "/api/projects/video", params={"filename": "stream.mp4", "title": "A & B", "language_hint": "en"},
@@ -1114,3 +1141,60 @@ def test_studio_video_stream(client, demo_video, monkeypatch):
     assert wait_job(client, response.json()["job"]["id"])["status"] == "done"
     assert (config.PROJECTS_DIR / project["id"] / "source.mp4").read_bytes() == video
     assert len(_project(client, project["id"])["slots"]) == 3
+    assert _project(client, project["id"])["analysis"]["source_hash"] == cache.content_hash(video)
+
+
+def test_identical_uploads_share_one_recognition(client, demo_video, monkeypatch):
+    import threading
+    from unittest.mock import Mock
+    from app.transcripts import parse_transcript
+
+    calls = []
+    started = threading.Event()
+    release = threading.Event()
+
+    def recognize(path, hint, progress_cb):
+        calls.append(path)
+        started.set()
+        assert release.wait(10)
+        return {**parse_transcript("speech.srt", DEMO_SRT.encode()), "source": "asr", "model": asr.asr_model_name()}
+
+    monkeypatch.setattr(asr, "asr_available", lambda: True)
+    peaks = Mock(wraps=ffmpeg.analysis_waveform)
+    monkeypatch.setattr(ffmpeg, "analysis_waveform", peaks)
+    monkeypatch.setattr(asr, "transcribe", recognize)
+    video = demo_video.read_bytes()
+    try:
+        first = client.post("/api/projects/video?filename=a.mp4", content=video).json()
+        assert started.wait(10)
+        second = client.post("/api/projects", files={"file": ("b.mp4", video, "video/mp4")}).json()
+    finally:
+        release.set()
+    for body, cached in [(first, False), (second, True)]:
+        assert wait_job(client, body["job"]["id"])["status"] == "done"
+        pid = body["project"]["id"]
+        assert _project(client, pid)["analysis"]["transcript_cached"] is cached
+        assert client.get(f"/api/projects/{pid}/transcript").json()["words"]
+    assert len(calls) == 1
+    peaks.assert_called_once()
+
+
+def test_nvenc_export_on_supported_systems(client, demo_video):
+    import pytest
+
+    try:
+        ffmpeg.ffmpeg(["-i", str(demo_video), "-an", "-frames:v", "1", "-c:v", "h264_nvenc",
+                       "-preset", "p4", "-f", "null", "-"], timeout=20)
+    except ffmpeg.FFmpegError:
+        pytest.skip("No usable NVIDIA H.264 encoder")
+    pid, _ = upload_project(client, demo_video, mode="clean")
+    url = f"/api/projects/{pid}/render"
+    result = client.post(url, json={"video_encoder": "h264_nvenc"}).json()
+    assert wait_job(client, result["job"]["id"])["status"] == "done"
+    record = _project(client, pid)["renders"][0]
+    checks = _checks(record)
+    assert record["video_encoder"] == "h264_nvenc" and record["container"] == "mp4"
+    assert "video_copied" not in checks
+    assert checks["video_encoded"]["status"] == checks["duration"]["status"] == "pass"
+    assert checks["captions"]["status"] == "pass"
+    assert record["qc"]["metrics"]["video_codec"] == "h264"

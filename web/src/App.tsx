@@ -1,20 +1,23 @@
 import { statusLabel, localizeMessage, useI18n } from './i18n';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errorLines } from './api';
 import type {
   Container,
+  VideoEncoder,
   Health,
   Job,
   Project,
   ProjectSummary,
 } from './types';
+import Icon from './components/Icon';
+import Library from './components/Library';
 import CaptionsPanel from './components/CaptionsPanel';
 import PlayerPanel from './components/PlayerPanel';
 import ProjectSettings from './components/ProjectSettings';
 import RenderSide from './components/RenderSide';
 import TranscriptPanel from './components/TranscriptPanel';
 import VoicesPanel from './components/VoicesPanel';
-import { fmtBytes, fmtDateTime, fmtDuration, fmtNumber } from './util';
+import { fmtBytes, fmtDuration, fmtNumber } from './util';
 
 type View = 'projects' | 'project' | 'voices';
 type ToastKind = 'error' | 'success' | 'info';
@@ -33,151 +36,7 @@ function StatusPill({ status }: { status: string }) {
   return <span className={`pill status-${status}`}>{statusLabel(t, status)}</span>;
 }
 
-// ------------------------------------------------------------------ projects list
-
-function UploadCard({ onCreated, notify }: { onCreated: (project: Project, job: Job) => void; notify: Notify }) {
-  const { t } = useI18n();
-  const [file, setFile] = useState<File | null>(null);
-  const [title, setTitle] = useState('');
-  const [languageHint, setLanguageHint] = useState<'auto' | 'ru' | 'en'>('auto');
-  const [submitting, setSubmitting] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
-
-  const submit = async (video: File) => {
-    if (submitting) return;
-    setFile(video);
-    setLocalError(null);
-    setSubmitting(true);
-    try {
-      const res = await api.createProject(video, title.trim(), languageHint);
-      onCreated(res.project, res.job);
-    } catch (err) {
-      const lines = errorLines(err);
-      setLocalError(lines.join(' · '));
-      notify('error', lines);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <section className="card upload-card">
-      <div className="card-head">
-        <h2>{t('upload.heading')}</h2>
-        <span className="muted small-text">{t('upload.subtitle')}</span>
-      </div>
-      <div className="upload-grid">
-        <label className="file-drop">
-          <span className="field-label">{t('upload.videoFile')}</span>
-          <span className="file-picker">
-            <span className="btn small">{t('common.chooseFile')}</span>
-            <input
-              type="file"
-              accept="video/*,.mkv,.mov,.webm,.avi,.ts,.m4v,.wmv,.mpg,.mpeg,.flv"
-              disabled={submitting}
-              onChange={(e) => {
-                const video = e.target.files?.[0];
-                e.target.value = '';
-                if (video) void submit(video);
-              }}
-            />
-          </span>
-          <span className="file-hint">
-            {file ? `${file.name} · ${fmtBytes(file.size)}` : t('upload.videoHint')}
-          </span>
-        </label>
-      </div>
-      <details className="upload-options">
-        <summary>{t('upload.options')}</summary>
-        <div className="form-grid two">
-          <label className="field">
-            <span className="field-label">{t('upload.title')}</span>
-            <input
-              type="text"
-              value={title}
-              maxLength={160}
-              placeholder={t('upload.titlePlaceholder')}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </label>
-          <label className="field">
-            <span className="field-label">{t('upload.languageHint')}</span>
-            <select value={languageHint} onChange={(e) => setLanguageHint(e.target.value as typeof languageHint)}>
-              <option value="auto">{t('upload.langAuto')}</option>
-              <option value="ru">{t('lang.russian')}</option>
-              <option value="en">{t('lang.english')}</option>
-            </select>
-          </label>
-        </div>
-      </details>
-      {submitting && <p role="status">{t('common.uploading')}</p>}
-      {localError && file && (
-        <div className="inline-error">
-          {localError} <button type="button" className="btn small" onClick={() => void submit(file)}>{t('common.retry')}</button>
-        </div>
-      )}
-    </section>
-  );
-}
-
-function ProjectsView({
-  summaries,
-  loading,
-  onRefresh,
-  onOpen,
-  onCreated,
-  notify,
-}: {
-  summaries: ProjectSummary[];
-  loading: boolean;
-  onRefresh: () => void;
-  onOpen: (id: string) => void;
-  onCreated: (project: Project, job: Job) => void;
-  notify: Notify;
-}) {
-  const { t } = useI18n();
-  return (
-    <div className="projects-view">
-      <UploadCard onCreated={onCreated} notify={notify} />
-      <section className="card">
-        <div className="card-head">
-          <h2>
-            {t('heading.projects')} <span className="count">{summaries.length}</span>
-          </h2>
-          <button type="button" className="btn small ghost" onClick={onRefresh} disabled={loading}>
-            {loading ? t('common.refreshing') : t('common.refresh')}
-          </button>
-        </div>
-        {summaries.length === 0 && !loading && (
-          <div className="empty-state">
-            <h3>{t('projects.emptyTitle')}</h3>
-            <p>{t('projects.emptyText')}</p>
-          </div>
-        )}
-        <div className="project-list">
-          {summaries.map((p) => (
-            <button key={p.id} type="button" className="project-row" onClick={() => onOpen(p.id)}>
-              <div className="project-row-main">
-                <div className="project-row-title">
-                  <strong>{p.title}</strong>
-                  <StatusPill status={p.status} />
-                </div>
-                <div className="project-row-meta">
-                  <span>{fmtDuration(p.duration)}</span>
-                  <span>{t('projects.metaDetections', { count: p.detections })}</span>
-                  <span>{t('projects.updated', { date: fmtDateTime(p.updated_at) })}</span>
-                </div>
-              </div>
-              <span className="btn small ghost">{t('projects.open')}</span>
-            </button>
-          ))}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------ project view
+// Project editor
 
 function ProjectView({
   projectId,
@@ -198,6 +57,8 @@ function ProjectView({
   const [job, setJob] = useState<Job | null>(initialJob);
   const [waveform, setWaveform] = useState<number[]>([]);
   const [waveformNonce, setWaveformNonce] = useState(0);
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
+  const changingAction = pendingAction !== null;
   const [tab, setTab] = useState<ProjectTab>('review');
   const requestSeq = useRef(0);
 
@@ -249,34 +110,35 @@ function ProjectView({
       const seqAtStart = requestSeq.current;
       try {
         const jobIsTerminal = jobStatus === 'done' || jobStatus === 'failed';
-        const [p, j] = await Promise.all([
-          api.getProject(projectId),
-          jobId && !jobIsTerminal ? api.getJob(jobId) : Promise.resolve(null),
-        ]);
+        // A project can contain thousands of slots and full QC reports.
+        // Poll the small job record until it is time to refresh the plan.
+        const j = jobId && !jobIsTerminal ? await api.getJob(jobId) : null;
+        if (cancelled) return;
+        if (j && (j.status === 'queued' || j.status === 'running')) {
+          setJob(j);
+          setLoadError(null);
+          timer = window.setTimeout(tick, 900);
+          return;
+        }
+        const p = await api.getProject(projectId);
         if (cancelled) return;
         if (seqAtStart === requestSeq.current) {
           setProject(p);
           setLoadError(null);
         }
         if (j) {
-          if (j.status === 'done' || j.status === 'failed') {
-            setJob(null);
-            requestSeq.current += 1;
-            if (j.status === 'failed') {
-              notify('error', [localizeMessage(t, j.error) || localizeMessage(t, j.message) || t('project.jobFailed')]);
-            } else {
-              notify('success', [j.type === 'render'
-                ? t('render.saved')
-                : localizeMessage(t, j.message) || t('project.analysisComplete')]);
-            }
+          setJob(null);
+          requestSeq.current += 1;
+          if (j.status === 'failed') {
+            notify('error', [localizeMessage(t, j.error) || localizeMessage(t, j.message) || t('project.jobFailed')]);
           } else {
-            setJob(j);
+            notify('success', [j.type === 'render'
+              ? t('render.saved')
+              : localizeMessage(t, j.message) || t('project.analysisComplete')]);
           }
         }
-        if (!cancelled && (j === null ? p.status === 'analyzing' || p.status === 'rendering' : true)) {
-          timer = window.setTimeout(() => {
-            void tick();
-          }, 900);
+        if (p.status === 'analyzing' || p.status === 'rendering') {
+          timer = window.setTimeout(tick, 900);
         }
       } catch (err) {
         if (!cancelled) {
@@ -314,9 +176,9 @@ function ProjectView({
   );
 
   const startRender = useCallback(
-    async (container: Container | 'auto'): Promise<boolean> => {
+    async (container: Container | 'auto', encoder: VideoEncoder): Promise<boolean> => {
       try {
-        const res = await api.startRender(projectId, container);
+        const res = await api.startRender(projectId, container, encoder);
         if (!res) return false; // Cancelled the native Save As dialog.
         requestSeq.current += 1;
         setJob(res.job);
@@ -409,17 +271,17 @@ function ProjectView({
   ];
 
   const tabsBar = (
-    <div className="project-tabs" role="tablist" aria-label={t('project.tabsAria')}>
+    <div className="project-tabs" role="group" aria-label={t('project.tabsAria')}>
       {tabs.map(([key, label]) => (
         <button
           key={key}
           type="button"
-          role="tab"
-          aria-selected={tab === key}
+          disabled={changingAction}
+          aria-pressed={tab === key}
           className={`project-tab ${tab === key ? 'active' : ''}`}
           onClick={() => setTab(key)}
         >
-          {label}
+          <Icon name={key === 'review' ? 'voices' : key} size={16} />{label}
         </button>
       ))}
     </div>
@@ -428,7 +290,7 @@ function ProjectView({
   const jobBanner = job && (job.status === 'queued' || job.status === 'running') && (
     <div className="job-banner" role="status">
       <div className="job-banner-head">
-        <span className="spinner" aria-hidden="true" />
+        <Icon name="voices" />
         <strong>{job.type === 'render' ? t('project.jobRendering') : t('project.jobAnalyzing')}</strong>
         <span className="muted">{localizeMessage(t, job.message) || (job.status === 'queued' ? t('project.queued') : t('project.working'))}</span>
         <span className="spacer" />
@@ -445,9 +307,9 @@ function ProjectView({
       <div className="project-header">
         <div className="project-header-main">
           <button type="button" className="btn ghost small" onClick={onBack}>
-            {t('project.backShort')}
+            <Icon name="back" />{t('project.backShort')}
           </button>
-          <h1 className="project-title">{project.title}</h1>
+          <h1 className="project-title" title={project.title}>{project.title}</h1>
           <div className="project-meta">
             <StatusPill status={project.status} />
             <span className="pill subtle">{fmtDuration(project.media?.duration ?? 0)}</span>
@@ -458,21 +320,21 @@ function ProjectView({
               </span>
             )}
             {project.media?.video_codec && <span className="pill subtle">{project.media.video_codec}</span>}
-            <span className="pill subtle">{project.source_filename}</span>
+            <span className="pill subtle filename" title={project.source_filename}>{project.source_filename}</span>
           </div>
         </div>
         <div className="project-header-actions">
           <button
             type="button"
             className="btn small ghost"
-            disabled={busy}
+            disabled={busy || changingAction}
             title={t('project.reanalyzeTitle')}
             onClick={() => void reanalyze()}
           >
             {project.status === 'analyzing' ? t('project.reanalyzing') : t('project.reanalyze')}
           </button>
-          <button type="button" className="btn small ghost" onClick={() => void loadProject()} disabled={busy}>
-            {t('common.refresh')}
+          <button type="button" className="btn small ghost" onClick={() => void loadProject()} disabled={busy || changingAction}>
+            <Icon name="refresh" size={16} />{t('common.refresh')}
           </button>
         </div>
       </div>
@@ -482,7 +344,7 @@ function ProjectView({
 
       {tabsBar}
 
-      {tab === 'review' && (
+      <div hidden={tab !== 'review'}>
         <div className="review-layout">
           <div className="review-main">
             <section className="card player-card">
@@ -491,6 +353,7 @@ function ProjectView({
                 <span className="muted small-text">{t('project.playerSubtitle')}</span>
               </div>
               <PlayerPanel
+                active={tab === 'review'}
                 projectId={project.id}
                 duration={project.media?.duration ?? 0}
                 waveform={waveform}
@@ -503,10 +366,16 @@ function ProjectView({
               project={project}
               activeJob={job}
               onRender={startRender}
+              pendingAction={pendingAction}
+              onChangeAction={async action => {
+                setPendingAction(action);
+                await patchProject({ default_clean_action: action });
+                setPendingAction(null);
+              }}
             />
           </aside>
         </div>
-      )}
+      </div>
 
       {tab === 'transcript' && (
         <section className="card">
@@ -582,9 +451,9 @@ export default function App() {
   const [view, setView] = useState<View>('projects');
   const [projectId, setProjectId] = useState<string | null>(null);
   const [initialJob, setInitialJob] = useState<Job | null>(null);
-  const [health, setHealth] = useState<Health | null>(null);
+  const [health, setHealth] = useState<Health | null>();
   const [summaries, setSummaries] = useState<ProjectSummary[]>([]);
-  const [summariesLoading, setSummariesLoading] = useState(false);
+  const [summariesLoading, setSummariesLoading] = useState(true);
   const [toast, setToast] = useState<Toast | null>(null);
   const toastSeq = useRef(0);
 
@@ -601,6 +470,15 @@ export default function App() {
     }, 5000);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  const workspace = useRef<HTMLElement>(null);
+  const lastView = useRef(view);
+  useEffect(() => {
+    if (view === lastView.current) return;
+    lastView.current = view;
+    workspace.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }, [view]);
 
   const refreshHealth = useCallback(() => {
     api
@@ -645,59 +523,49 @@ export default function App() {
     [openProject, refreshSummaries],
   );
 
-  const headerTitle = useMemo(() => {
-    if (view === 'voices') return t('heading.voices');
-    if (view === 'project') return t('heading.project');
-    return t('heading.projects');
-  }, [view, t]);
-
   return (
     <div className="app-shell">
+      <a className="skip" href="#workspace">{t('nav.skip')}</a>
       <header className="topbar">
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            ✂
-          </span>
-          <div>
-            <div className="brand-name">BANCUT</div>
-            <div className="brand-sub">{t('app.brandSub')}</div>
-          </div>
+          <svg width="35" height="32" viewBox="0 0 35 32" fill="currentColor" aria-hidden="true">
+            <path d="M1 12h4v8H1zM8 7h4v18H8zM18 2h4l-5 28h-4zM23 7h4v18h-4zM30 12h4v8h-4z" />
+          </svg>BANCUT
         </div>
         <nav className="nav-tabs" aria-label={t('nav.mainAria')}>
-          <button
-            type="button"
-            className={`nav-tab ${view !== 'voices' ? 'active' : ''}`}
-            onClick={() => {
-              if (view === 'project') backToProjects();
-              else setView('projects');
-            }}
-          >
-            {t('nav.projects')}
+          <button aria-current={view !== 'voices' ? 'page' : undefined} onClick={backToProjects}>
+            <Icon name="projects" />{t('nav.projects')}
           </button>
-          <button
-            type="button"
-            className={`nav-tab ${view === 'voices' ? 'active' : ''}`}
-            onClick={() => setView('voices')}
-          >
-            {t('nav.voices')}
+          <button aria-current={view === 'voices' ? 'page' : undefined} onClick={() => setView('voices')}>
+            <Icon name="voices" />{t('nav.voices')}
           </button>
         </nav>
-        <div className="nav-tabs" role="group" aria-label={t('lang.groupLabel')}>
-          {(['en', 'ru'] as const).map((code) => (
-            <button
-              key={code}
-              type="button"
-              className={`nav-tab ${lang === code ? 'active' : ''}`}
-              aria-pressed={lang === code}
-              aria-label={t(`lang.${code}Aria`)}
-              title={t(`lang.${code}Title`)}
-              onClick={() => setLang(code)}
-            >
-              {code.toUpperCase()}
-            </button>
+        <div className="spacer" />
+        <details className="system" onBlur={e => {
+          if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+        }} onKeyDown={e => {
+          if (e.key === 'Escape') {
+            e.currentTarget.open = false;
+            e.currentTarget.querySelector('summary')?.focus();
+          }
+        }}>
+          <summary aria-label={t('health.system')} className={health === null ? 'text-fail' : ''}>
+            <Icon name="monitor" /><span>{t('health.system')}</span><Icon name="down" size={14} />
+          </summary>
+          <div className="system-panel">
+            <strong>BANCUT {health?.version}</strong>
+            {health === undefined ? t('health.checking') : <HealthStrip health={health} />}
+            {health && <p className="hint">{health.pipeline.map(stage => localizeMessage(t, stage)).join(' → ')}</p>}
+            <button className="btn small" onClick={refreshHealth}>{t('common.refresh')}</button>
+          </div>
+        </details>
+        <div className="segmented" role="group" aria-label={t('lang.groupLabel')}>
+          {(['en', 'ru'] as const).map(code => (
+            <button key={code} className="seg" aria-pressed={lang === code}
+              aria-label={t(`lang.${code}Aria`)} title={t(`lang.${code}Title`)}
+              onClick={() => setLang(code)}>{code.toUpperCase()}</button>
           ))}
         </div>
-        <HealthStrip health={health} />
       </header>
 
       {toast && (
@@ -708,24 +576,19 @@ export default function App() {
             ))}
           </div>
           <button type="button" className="toast-close" aria-label={t('common.close')} onClick={() => setToast(null)}>
-            ×
+            <Icon name="close" />
           </button>
         </div>
       )}
 
-      <main className="main">
-        <div className="page-heading">
-          <h1>{headerTitle}</h1>
-        </div>
-
+      <main ref={workspace} className="main" id="workspace" tabIndex={-1}>
         {view === 'projects' && (
-          <ProjectsView
+          <Library
             summaries={summaries}
             loading={summariesLoading}
             onRefresh={refreshSummaries}
             onOpen={(id) => openProject(id)}
             onCreated={handleCreated}
-            notify={notify}
           />
         )}
 
@@ -742,6 +605,7 @@ export default function App() {
 
         {view === 'voices' && (
           <div className="voices-view">
+            <h1>{t('heading.voices')}</h1>
             <p className="page-intro">
               {t('voicesIntro.before')}<em>{t('voicesIntro.em')}</em>{t('voicesIntro.after')}
             </p>
@@ -749,15 +613,6 @@ export default function App() {
           </div>
         )}
       </main>
-
-      <footer className="footer">
-        <span>
-          BANCUT {health?.version ?? ''} · {health?.pipeline.map((stage) => localizeMessage(t, stage)).join(' → ') ?? ''}
-        </span>
-        <span className="muted">
-          {t('footer.pipelineNote')}
-        </span>
-      </footer>
     </div>
   );
 }

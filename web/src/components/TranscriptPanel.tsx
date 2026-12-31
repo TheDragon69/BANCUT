@@ -63,6 +63,12 @@ export default function TranscriptPanel({ project, refreshKey, onUpload }: Props
           <span className="pill subtle">{t('transcript.source', { value: transcript?.source ?? project.transcript_filename ?? t('transcript.none') })}</span>
           {transcript?.engine && <span className="pill subtle">{t('transcript.engine', { value: transcript.engine })}</span>}
           {transcript?.model && <span className="pill subtle">{t('transcript.model', { value: transcript.model })}</span>}
+          {transcript?.source === 'asr' && analysis.transcript_cached === true && (
+            <span className="pill subtle">{t('transcript.cached')}</span>
+          )}
+          {transcript?.devices?.map((device) => (
+            <span key={device} className="pill subtle">{device === 'cuda' ? 'GPU (CUDA)' : 'CPU'}</span>
+          ))}
           {transcript?.language && <span className="pill subtle">{t('transcript.lang', { value: transcript.language })}</span>}
           <span className="pill subtle">{t('transcript.cues', { count: transcript?.cues.length ?? 0 })}</span>
           <span className="pill subtle">{t('transcript.words', { count: transcript?.words.length ?? 0 })}</span>
@@ -70,14 +76,14 @@ export default function TranscriptPanel({ project, refreshKey, onUpload }: Props
             <span className="pill subtle">{t('transcript.analysisTime', { ms: Math.round(Number(analysis.total_ms)) })}</span>
           )}
         </div>
-        <div className="input-row" style={{ marginTop: 0 }}>
+        <div className="input-row">
           <label className="file-picker">
             <span className="btn small">{t('common.chooseFile')}</span>
             <span className="file-hint">{fileName || t('common.noFile')}</span>
             <input ref={fileRef} type="file" accept=".srt,.vtt,.json,.txt" aria-label={t('transcript.fileAria')}
               onChange={(e) => setFileName(e.target.files?.[0]?.name ?? '')} />
           </label>
-          <button type="button" className="btn small" disabled={uploading} onClick={upload}>
+          <button type="button" className="btn small" disabled={!fileName || uploading || project.status === 'analyzing' || project.status === 'rendering'} onClick={upload}>
             {uploading ? t('common.uploading') : t('common.uploadAnalyze')}
           </button>
         </div>

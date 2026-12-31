@@ -1,0 +1,114 @@
+{
+  "bg": {
+    "$value": "#161617",
+    "$type": "color"
+  },
+  "panel": {
+    "$value": "#202022",
+    "$type": "color"
+  },
+  "raised": {
+    "$value": "#2c2c2f",
+    "$type": "color"
+  },
+  "control": {
+    "$value": "#363639",
+    "$type": "color"
+  },
+  "line": {
+    "$value": "#373739",
+    "$type": "color"
+  },
+  "edge": {
+    "$value": "#505054",
+    "$type": "color"
+  },
+  "ink": {
+    "$value": "#f4f4f6",
+    "$type": "color"
+  },
+  "dim": {
+    "$value": "#b7b7bf",
+    "$type": "color"
+  },
+  "faint": {
+    "$value": "#a1a1ab",
+    "$type": "color"
+  },
+  "accent": {
+    "$value": "#83baff",
+    "$type": "color"
+  },
+  "primary": {
+    "$value": "#096add",
+    "$type": "color"
+  },
+  "hover": {
+    "$value": "#0760c9",
+    "$type": "color"
+  },
+  "selected": {
+    "$value": "#233751",
+    "$type": "color"
+  },
+  "pass": {
+    "$value": "#88d9ad",
+    "$type": "color"
+  },
+  "warn": {
+    "$value": "#ffca79",
+    "$type": "color"
+  },
+  "fail": {
+    "$value": "#ff9898",
+    "$type": "color"
+  },
+  "black": {
+    "$value": "#09090a",
+    "$type": "color"
+  },
+  "white": {
+    "$value": "#ffffff",
+    "$type": "color"
+  },
+  "wave": {
+    "$value": "#819fca",
+    "$type": "color"
+  },
+  "signal": {
+    "$value": "#7897bd",
+    "$type": "color"
+  },
+  "rail": {
+    "$value": "#111113",
+    "$type": "color"
+  },
+  "radius": {
+    "$type": "dimension",
+    "$value": "8px"
+  },
+  "button": {
+    "$type": "dimension",
+    "$value": "6px"
+  },
+  "gap": {
+    "$type": "dimension",
+    "$value": "16px"
+  },
+  "pad": {
+    "$type": "dimension",
+    "$value": "20px"
+  },
+  "small": {
+    "$type": "dimension",
+    "$value": "13px"
+  },
+  "body": {
+    "$type": "dimension",
+    "$value": "14px"
+  },
+  "hit": {
+    "$type": "dimension",
+    "$value": "36px"
+  }
+}

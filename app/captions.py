@@ -6,10 +6,12 @@ import re
 from dataclasses import dataclass
 
 from .models import Cue, Project, Slot, Word
-from .planner import effective_action, effective_text
+from .planner import effective_action
 from .textutil import tidy_caption
+from .transcripts import TimeIndex
 
 _EMPTY_RE = re.compile(r"^[\W_]*$", re.UNICODE)
+_SLOT_PADDING = 0.015
 
 
 @dataclass
@@ -42,18 +44,19 @@ def _slot_replacement(slot: Slot, variant: str) -> str | None:
 
 def _inside_slot(word: Word, slot: Slot) -> bool:
     mid = (word.start + word.end) / 2.0
-    return slot.start - 0.015 <= mid <= slot.end + 0.015
+    return slot.start - _SLOT_PADDING <= mid <= slot.end + _SLOT_PADDING
 
 
 def caption_cues(project: Project, transcript: dict | None, variant: str) -> list[Cue]:
     cues = [Cue(**c) for c in (transcript or {}).get("cues", [])]
     words = [Word(**w) for w in (transcript or {}).get("words", [])]
     slots = [s for s in project.slots if slot_is_caption_relevant(s, variant)]
+    cue_times = TimeIndex((c.start, c.end) for c in cues)
     replacements: list[_Replacement] = []
     for slot in slots:
         owner: int | None = None
         best_overlap = 0.0
-        for cue in cues:
+        for cue in cues[cue_times.candidates(slot.start, slot.end)]:
             overlap = min(slot.end, cue.end) - max(slot.start, cue.start)
             if overlap > best_overlap:
                 best_overlap = overlap
@@ -62,6 +65,7 @@ def caption_cues(project: Project, transcript: dict | None, variant: str) -> lis
         if text is not None:
             replacements.append(_Replacement(slot=slot, owner_cue=owner, text=text))
 
+    slot_times = TimeIndex((r.slot.start - _SLOT_PADDING, r.slot.end + _SLOT_PADDING) for r in replacements)
     by_cue: dict[int, list[Word]] = {}
     for w in words:
         if w.cue_id is not None:
@@ -87,7 +91,9 @@ def caption_cues(project: Project, transcript: dict | None, variant: str) -> lis
         i = 0
         while i < len(cue_words):
             w = cue_words[i]
-            hit = next((r for r in replacements if _inside_slot(w, r.slot)), None)
+            mid = (w.start + w.end) / 2.0
+            nearby = replacements[slot_times.candidates(mid, mid)]
+            hit = next((r for r in nearby if _inside_slot(w, r.slot)), None)
             if hit is None:
                 parts.append(w.word)
                 i += 1

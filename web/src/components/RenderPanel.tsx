@@ -1,7 +1,8 @@
+import Icon from './Icon';
 import { type TranslationKey, statusLabel, localizeMessage, useI18n, type TFunction } from '../i18n';
 import { useState, type MouseEvent } from 'react';
 import { downloadUrl } from '../api';
-import type { Container, Job, Project, QCReport, RenderRecord } from '../types';
+import type { Container, Job, Project, QCReport, RenderRecord, VideoEncoder } from '../types';
 import { fmtDateTime, fmtNumber } from '../util';
 
 const OUTPUT_KINDS: Array<[keyof RenderRecord['outputs'], TranslationKey]> = [
@@ -24,6 +25,7 @@ const METRIC_LABELS: Record<string, TranslationKey> = {
   tts_spans: 'metric.tts_spans',
   render_time_s: 'metric.render_time_s',
   video_codec: 'metric.video_codec',
+  video_encoder: 'render.encoder',
   back_asr_recall: 'metric.back_asr_recall',
 };
 
@@ -125,6 +127,7 @@ function RenderRow({ project, render, defaultOpen }: { project: Project; render:
     <div className={`render-row status-${render.status}`}>
       <button type="button" className="render-head" onClick={() => setOverride(!open)} aria-expanded={open}>
         <span className="pill subtle">{render.container}</span>
+        {render.video_encoder === 'h264_nvenc' && <span className="pill subtle">NVENC</span>}
         {statusPill(t, render.status)}
         <span className="muted small-text">{fmtDateTime(render.created_at)}</span>
         <span className="spacer" />
@@ -143,7 +146,7 @@ function RenderRow({ project, render, defaultOpen }: { project: Project; render:
         </div>
       )}
       {render.status === 'running' && <div className="render-message">{localizeMessage(t, render.message)}</div>}
-      {render.status === 'failed' && <div className="inline-error">{render.error ?? render.message ?? t('render.failedDefault')}</div>}
+      {render.status === 'failed' && <div className="inline-error">{localizeMessage(t, render.error ?? render.message) || t('render.failedDefault')}</div>}
       {open && (
         <div className="render-body">
           {render.status === 'done' && render.outputs.video && <SaveVideo project={project} render={render} />}
@@ -153,7 +156,7 @@ function RenderRow({ project, render, defaultOpen }: { project: Project; render:
               <div className="downloads">
                 {outputs.map(([kind, label]) => (
                   <a key={kind} className="btn small ghost" href={downloadUrl(project.id, render.id, kind)}>
-                    ⬇ {t(label)}
+                    <Icon name="download" size={15} />{t(label)}
                   </a>
                 ))}
               </div>
@@ -169,54 +172,88 @@ function RenderRow({ project, render, defaultOpen }: { project: Project; render:
 export interface RenderProps {
   project: Project;
   activeJob: Job | null;
-  onRender: (container: Container | 'auto') => Promise<boolean>;
+  pendingAction: string | null;
+  onChangeAction: (action: string) => Promise<void>;
+  onRender: (container: Container | 'auto', encoder: VideoEncoder) => Promise<boolean>;
 }
 
-export default function RenderPanel({ project, activeJob, onRender }: RenderProps) {
+export default function RenderPanel({ project, activeJob, onRender, onChangeAction, pendingAction, children }: React.PropsWithChildren<RenderProps>) {
   const { t } = useI18n();
   const [container, setContainer] = useState<Container | 'auto'>('auto');
+  const [encoder, setEncoder] = useState<VideoEncoder>('copy');
   const [submitting, setSubmitting] = useState(false);
-  const busy = submitting || activeJob?.status === 'queued' || activeJob?.status === 'running'
+  const changingAction = pendingAction !== null;
+  const busy = changingAction || submitting || activeJob?.status === 'queued' || activeJob?.status === 'running'
     || project.status === 'analyzing' || project.status === 'rendering';
-  const renders = project.renders.filter((r) => r.variant === 'clean' && r.quality === 'final');
+  const renders = project.renders.filter((r) => r.variant === 'clean' && r.quality === 'final')
+    .map((r) => activeJob?.type === 'render' && (activeJob.status === 'queued' || activeJob.status === 'running')
+      && (r.status === 'queued' || r.status === 'running')
+      ? { ...r, status: activeJob.status, progress: activeJob.progress, message: activeJob.message }
+      : r);
   const newestDoneId = renders.find((r) => r.status === 'done')?.id;
 
   const submit = async () => {
     setSubmitting(true);
     try {
-      await onRender(container);
+      await onRender(container, encoder);
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <section className="card">
-      <div className="card-head">
-        <h2>{t('render.heading')}</h2>
-      </div>
-      <div className="render-options">
-        <label className="field">
-          <span className="field-label">{t('render.container')}</span>
-          <select value={container} disabled={busy} onChange={(e) => setContainer(e.target.value as Container | 'auto')}>
-            <option value="auto">{t('render.containerAuto')}</option>
-            <option value="mp4">MP4</option>
-            <option value="mov">MOV</option>
-            <option value="webm">WebM</option>
-          </select>
-        </label>
-        <button type="button" className="btn primary" disabled={busy || !project.preflight.variants.clean.ready} onClick={submit}>
-          {submitting ? t('render.choosing') : project.status === 'rendering' ? t('render.jobRunning') : t('render.renderButton')}
-        </button>
-      </div>
-      <p className="hint">{t('render.chooseHint')}</p>
+    <>
+      <section className="card export">
+        <div className="card-head">
+          <h2>{t('render.clean')}</h2>
+        </div>
+        <div className="render-options">
+          <label className="field cleanup">
+            <span className="field-label">{t('settings.defaultCleanAction')}</span>
+            <select value={pendingAction ?? (project.default_clean_action === 'keep' ? 'mute' : project.default_clean_action)}
+              disabled={busy} onChange={e => void onChangeAction(e.target.value)}>
+              <option value="mute">{t('action.mute')}</option>
+              <option value="bleep">{t('action.bleep')}</option>
+              <option value="substitute">{t('action.substitute')}</option>
+            </select>
+            <span className="hint" role="status">{changingAction ? t('common.saving') : t('render.autosave')}</span>
+          </label>
+          <label className="field">
+            <span className="field-label">{t('render.encoder')}</span>
+            <select value={encoder} disabled={busy} onChange={(e) => {
+              const value = e.target.value as VideoEncoder;
+              setEncoder(value);
+              if (value === 'h264_nvenc' && container === 'webm') setContainer('auto');
+            }}>
+              <option value="copy">{t('render.original')}</option>
+              <option value="h264_nvenc">GPU · H.264 (NVENC)</option>
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">{t('render.container')}</span>
+            <select value={container} disabled={busy} onChange={(e) => setContainer(e.target.value as Container | 'auto')}>
+              <option value="auto">{t('render.containerAuto')}</option>
+              <option value="mp4">MP4</option>
+              <option value="mov">MOV</option>
+              {encoder === 'copy' && <option value="webm">WebM</option>}
+            </select>
+          </label>
+          <button type="button" className="btn primary" disabled={busy || !project.preflight.variants.clean.ready} onClick={submit}>
+            <Icon name="export" />{submitting ? t('render.choosing') : project.status === 'rendering' ? t('render.jobRunning') : t('render.renderButton')}
+          </button>
+        </div>
+        {encoder === 'h264_nvenc' && <p className="hint">{t('render.gpuHint')}</p>}
+        <p className="hint">{t('render.chooseHint')}</p>
+      </section>
+      {children}
       {renders.length > 0 && (
-        <div className="renders-list">
+        <section className="card renders-list">
+          <h2>{t('render.history')}</h2>
           {renders.map((r) => (
             <RenderRow key={r.id} project={project} render={r} defaultOpen={r.id === newestDoneId} />
           ))}
-        </div>
+        </section>
       )}
-    </section>
+    </>
   );
 }

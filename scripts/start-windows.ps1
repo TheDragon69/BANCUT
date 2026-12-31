@@ -67,6 +67,20 @@ Write-Host 'Checking Python packages and speech recognition...'
 & $uv pip install --python $python -r requirements.txt
 if ($LASTEXITCODE) { throw 'Could not install the Python packages.' }
 
+$device = $env:BANCUT_WHISPER_DEVICE
+if (!$device) { $device = $env:DUBCUT_WHISPER_DEVICE }
+$blas = Join-Path $tools 'venv\Lib\site-packages\nvidia\cublas\bin\cublas64_12.dll'
+if ($device -ne 'cpu' -and !(Test-Path -LiteralPath $blas)) {
+    $gpuCount = & $python -c 'import ctranslate2; print(ctranslate2.get_cuda_device_count())'
+    if ($LASTEXITCODE -eq 0 -and [int]$gpuCount -gt 0) {
+        Write-Host 'NVIDIA GPU detected. Installing cuBLAS for local speech recognition...'
+        & $uv pip install --python $python nvidia-cublas-cu12
+        if ($LASTEXITCODE) {
+            Write-Warning 'Could not install cuBLAS. Automatic speech recognition can fall back to CPU.'
+        }
+    }
+}
+
 if (!$env:BANCUT_FFMPEG) { $env:BANCUT_FFMPEG = $env:DUBCUT_FFMPEG }
 if (!$env:BANCUT_FFPROBE) { $env:BANCUT_FFPROBE = $env:DUBCUT_FFPROBE }
 if (!$env:BANCUT_FFMPEG) { $env:BANCUT_FFMPEG = Find-BancutTool 'ffmpeg.exe' }

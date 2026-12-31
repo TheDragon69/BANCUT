@@ -1,7 +1,8 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
-import { useMemo, useRef } from 'react';
 import type { Detection } from '../types';
-import { fmtDuration, niceStep } from '../util';
+import { fmtClock, fmtDuration, niceStep } from '../util';
+import Icon from './Icon';
 
 interface Props {
   duration: number;
@@ -13,78 +14,73 @@ interface Props {
 
 export default function Timeline({ duration, waveform, detections, currentTime, onSeek }: Props) {
   const { t } = useI18n();
-  const trackRef = useRef<HTMLDivElement>(null);
-  const safeDuration = Math.max(0.1, duration);
-
+  const [preview, setPreview] = useState<number | null>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(track.current!);
+    return () => observer.disconnect();
+  }, []);
+  const total = Math.max(0.1, duration);
+  const percent = (time: number) => Math.min(100, Math.max(0, time / total * 100)) + '%';
   const ticks = useMemo(() => {
-    const step = niceStep(safeDuration);
-    const out: number[] = [];
-    for (let t = 0; t <= safeDuration + 0.001; t += step) out.push(Number(t.toFixed(2)));
+    const step = niceStep(total);
+    const out = [];
+    for (let t = 0; t < total * 0.94; t += step) out.push(t);
     return out;
-  }, [safeDuration]);
+  }, [total]);
 
-  const handleSeekClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const rect = trackRef.current?.getBoundingClientRect();
-    if (!rect || rect.width <= 0) return;
-    const fraction = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-    onSeek(fraction * safeDuration);
-  };
+  // Preserve the loudest sample in each visible column, even on narrow screens.
+  const wave = useMemo(() => {
+    const columns = Math.min(waveform.length, Math.floor(width / 3));
+    return Array.from({ length: columns }, (_, i) => {
+      const start = Math.floor(i * waveform.length / columns);
+      const end = Math.floor((i + 1) * waveform.length / columns);
+      const peak = Math.max(...waveform.slice(start, end));
+      return <span key={i} style={{ height: Math.max(3, Math.min(100, peak * 100)) + '%' }} />;
+    });
+  }, [waveform, width]);
 
-  const bars = waveform.length ? waveform : Array.from({ length: 120 }, () => 0);
+  const markers = useMemo(() => detections.map(({ id, start, end }, i) => {
+    const label = t('timeline.marker', { start: start.toFixed(2), end: end.toFixed(2) });
+    return <button type="button" className="slot-marker" key={id}
+      style={{ left: start / total * 100 + '%', width: (end - start) / total * 100 + '%' }}
+      aria-label={label} title={label} onClick={() => onSeek(start)}>
+      <span>{i + 1}</span>
+    </button>;
+  }), [detections, onSeek, t, total]);
 
   return (
-    <div className="timeline-wrap">
+    <div className="timeline-wrap" data-nsd-interaction="">
       <div className="timeline-ruler" aria-hidden="true">
-        {ticks.map((t) => (
-          <span key={t} className="ruler-tick" style={{ left: `${(t / safeDuration) * 100}%` }}>
-            {fmtDuration(t)}
-          </span>
-        ))}
+        {ticks.map(time => <span key={time} style={{ left: percent(time) }}>{fmtDuration(time)}</span>)}
       </div>
-      <div
-        className="timeline-track"
-        ref={trackRef}
-        onClick={handleSeekClick}
-        role="slider"
-        aria-label={t('timeline.seekAria')}
-        aria-valuemin={0}
-        aria-valuemax={Math.round(safeDuration * 100) / 100}
-        aria-valuenow={Math.round(currentTime * 100) / 100}
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowRight') onSeek(Math.min(safeDuration, currentTime + 0.25));
-          if (e.key === 'ArrowLeft') onSeek(Math.max(0, currentTime - 0.25));
-        }}
-      >
-        <div className="waveform" aria-hidden="true">
-          {bars.map((value, index) => (
-            <span
-              key={index}
-              className="wave-bar"
-              style={{ height: `${Math.max(3, Math.min(100, value * 100))}%` }}
-            />
-          ))}
-        </div>
-        <div className="slot-layer">
-          {detections.map(({ id, start, end }) => {
-            const label = t('timeline.marker', { start: start.toFixed(2), end: end.toFixed(2) });
-            return (
-              <button
-                key={id}
-                type="button"
-                className="slot-marker"
-                style={{ left: `${(start / safeDuration) * 100}%`, width: `${((end - start) / safeDuration) * 100}%` }}
-                title={label}
-                aria-label={label}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onSeek(start);
-                }}
-              />
-            );
-          })}
-        </div>
-        <div className="playhead" style={{ left: `${Math.min(100, Math.max(0, (currentTime / safeDuration) * 100))}%` }} aria-hidden="true" />
+      <div className="timeline-track" ref={track}>
+        <div className="waveform" aria-hidden="true">{wave}</div>
+        <div className="waveform played" style={{ clipPath: `inset(0 calc(100% - ${percent(currentTime)}) 0 0)` }} aria-hidden="true">{wave}</div>
+        <input type="range" min={0} max={total} step="any" value={currentTime}
+          aria-label={t('timeline.seekAria')} aria-valuetext={fmtClock(currentTime)}
+          onPointerMove={event => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            setPreview(total * Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)));
+          }}
+          onPointerLeave={() => setPreview(null)} onPointerCancel={() => setPreview(null)}
+          onPointerUp={() => setPreview(null)}
+          onChange={event => onSeek(event.currentTarget.valueAsNumber)}
+          onKeyDown={event => {
+            if (event.key.startsWith('Arrow')) {
+              event.preventDefault();
+              onSeek(currentTime + (event.key === 'ArrowRight' || event.key === 'ArrowUp' ? 0.25 : -0.25));
+            }
+          }} />
+        {markers}
+        <div className="playhead" style={{ left: percent(currentTime) }} />
+        {preview !== null && <span className="time-preview mono" style={{ left: `clamp(36px, ${percent(preview)}, 100% - 36px)` }}>{fmtClock(preview)}</span>}
+      </div>
+      <div className="timeline-key">
+        <Icon name="flag" size={15} />{t('projects.metaDetections', { count: detections.length })}
+        <span className="spacer" /><span className="hint">{t('player.hint')}</span>
       </div>
     </div>
   );

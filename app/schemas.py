@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from .models import CleanAction, SlotAction
+from .models import CleanAction, SlotAction, VideoEncoder
 
 
 class ProjectPatch(BaseModel):
@@ -69,6 +69,7 @@ class RenderRequest(BaseModel):
     variant: Literal["edited", "clean", "adult"] = "clean"
     quality: Literal["draft", "final"] = "final"
     container: Literal["auto", "mp4", "mov", "webm"] = "auto"
+    video_encoder: VideoEncoder = "copy"
 
 
 class VoiceCreate(BaseModel):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import json
 import re
 import shutil
@@ -106,7 +107,7 @@ async def _upload_chunks(file: UploadFile):
         yield chunk
 
 
-async def _save_upload(upload: Request | UploadFile, dest: Path) -> None:
+async def _save_upload(upload: Request | UploadFile, dest: Path) -> str:
     limit = config.MAX_UPLOAD_BYTES
     too_large = HTTPException(413, f"Video exceeds BANCUT_MAX_UPLOAD_MB ({limit // 1048576} MiB).")
     if isinstance(upload, Request):
@@ -121,6 +122,7 @@ async def _save_upload(upload: Request | UploadFile, dest: Path) -> None:
     if size and size > shutil.disk_usage(dest.parent).free:
         raise HTTPException(507, "Not enough free disk space in the BANCUT data folder for this video.")
     total = 0
+    digest = hashlib.sha256()
     try:
         async with await anyio.open_file(dest, "wb") as out:
             async for chunk in chunks:
@@ -128,6 +130,7 @@ async def _save_upload(upload: Request | UploadFile, dest: Path) -> None:
                 if limit and total > limit:
                     raise too_large
                 if chunk:
+                    digest.update(chunk)
                     await out.write(chunk)
     except OSError as exc:
         if exc.errno == errno.ENOSPC:
@@ -137,6 +140,7 @@ async def _save_upload(upload: Request | UploadFile, dest: Path) -> None:
         raise HTTPException(422, "Uploaded file is empty.")
     if size is not None and total != size:
         raise HTTPException(400, "Incomplete video upload.")
+    return digest.hexdigest()
 
 
 def _cleanup_project(project_id: str) -> None:
@@ -260,7 +264,7 @@ async def _create_project(
     pdir.mkdir(parents=True, exist_ok=True)
     source_path = pdir / f"source{ext}"
     try:
-        await _save_upload(file, source_path)
+        source_hash = await _save_upload(file, source_path)
         try:
             media = ffmpeg.probe_media(source_path)
         except Exception as exc:
@@ -298,6 +302,7 @@ async def _create_project(
         source_path=f"source{ext}",
         media=media,
         status="analyzing",
+        analysis={"source_hash": source_hash},
         transcript_filename=transcript_filename,
         created_at=now,
         updated_at=now,
@@ -381,12 +386,13 @@ async def upload_transcript(project_id: str, file: UploadFile = File(...)) -> di
 
 
 @app.get("/api/projects/{project_id}/transcript")
-def get_transcript(project_id: str) -> dict:
+def get_transcript(project_id: str) -> Response:
     _get_project(project_id)
     path = _pdir(project_id) / "transcript.json"
     if not path.exists():
         raise HTTPException(status_code=404, detail="No transcript available for this project.")
-    return json.loads(path.read_text(encoding="utf-8"))
+    # Already validated and serialized on import or recognition.
+    return Response(content=path.read_bytes(), media_type="application/json")
 
 
 @app.get("/api/projects/{project_id}/waveform")
@@ -584,7 +590,7 @@ def start_render(project_id: str, req: RenderRequest, request: Request):
             detail={"message": f"Preflight blocked the {req.variant} render.", "blocking": state.get("blocking", [])},
         )
     try:
-        container = render.resolve_container(project, req.container)
+        container = render.resolve_container(project, req.container, req.video_encoder, req.variant)
     except render.RenderError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     target = None
@@ -611,7 +617,7 @@ def start_render(project_id: str, req: RenderRequest, request: Request):
         current = _get_project(project.id)
         if jobs.manager.active_for_project(project.id) or current != project:
             raise HTTPException(status_code=409, detail="The project changed. Refresh before rendering.")
-    job, record = jobs.manager.submit_render(project.id, req.variant, req.quality, container, target)
+    job, record = jobs.manager.submit_render(project.id, req.variant, req.quality, container, target, req.video_encoder)
     return {"job": job.model_dump(), "render": record.model_dump()}
 
 

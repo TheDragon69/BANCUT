@@ -1,5 +1,5 @@
 import { genderLabel, voiceQualityLabel, localizeMessage, useI18n } from '../i18n';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errorLines } from '../api';
 import type { Consent, Phrasebank, Voice } from '../types';
 
@@ -141,6 +141,13 @@ export default function VoicesPanel({ onChanged }: Props) {
   };
 
   const selectedVoice = voices.find((v) => v.id === selectedVoiceId) ?? null;
+  const consentPanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selectedVoiceId) {
+      consentPanel.current?.focus({ preventScroll: true });
+      consentPanel.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [selectedVoiceId]);
   const selectedConsents = consents.filter((c) => c.voice_id === selectedVoiceId);
 
   return (
@@ -153,7 +160,7 @@ export default function VoicesPanel({ onChanged }: Props) {
           <button type="button" className="btn small ghost" onClick={() => void load()} disabled={loading}>
             {t('common.refresh')}
           </button>
-          <button type="button" className="btn small primary" onClick={() => setShowVoiceForm((v) => !v)}>
+          <button type="button" className="btn small primary" aria-expanded={showVoiceForm} onClick={() => setShowVoiceForm((v) => !v)}>
             {showVoiceForm ? t('common.close') : t('voices.addCustom')}
           </button>
         </div>
@@ -259,6 +266,7 @@ export default function VoicesPanel({ onChanged }: Props) {
               <button
                 type="button"
                 className="btn small ghost"
+                aria-expanded={selectedVoiceId === voice.id}
                 onClick={() => setSelectedVoiceId(selectedVoiceId === voice.id ? null : voice.id)}
               >
                 {selectedVoiceId === voice.id ? t('voices.hideConsents') : t('voices.consentsCount', { count: consents.filter((c) => c.voice_id === voice.id).length })}
@@ -275,7 +283,7 @@ export default function VoicesPanel({ onChanged }: Props) {
       </div>
 
       {selectedVoice && (
-        <div className="card consent-card">
+        <div className="card consent-card" tabIndex={-1} ref={consentPanel}>
           <div className="card-head">
             <h2>{t('voices.consentHeading', { name: selectedVoice.display_name })}</h2>
             <span className="muted small-text">{selectedVoice.provider_voice}</span>
