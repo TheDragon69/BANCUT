@@ -1,38 +1,45 @@
 # BANCUT
 
-**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.5.0) · [Project handbook](MASTER.md)
+**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.5.1) · [Project handbook](MASTER.md)
 
 BANCUT is a local video editor that detects profanity in Russian and English speech. It transcribes a video and marks words on a timeline. By default, it fades those words to silence and removes them from the exported subtitles.
 
 You get one video and separate SRT and WebVTT subtitles. By default, FFmpeg copies the picture without re-encoding it. BANCUT adds no watermark or overlays. Graphics already in the video stay visible.
 
-**BANCUT 0.5.0 opens in its own window.** Choose [Windows](#windows) or [Linux](#linux) to get started. Once the studio opens, [clean your first video](#clean-your-first-video).
+**BANCUT 0.5.1 opens in its own window.** Choose [Windows](#windows) or [Linux](#linux) to get started. Once the studio opens, [clean your first video](#clean-your-first-video).
 
-### What’s new in 0.5.0
+### What’s new in 0.5.1
 
-**Before upgrading**, close BANCUT and back up the entire [data directory](#files-and-privacy). Version 0.5.0 automatically converts the SQLite database on first launch. Restore the backup before returning to v0.4.0.
+**Before upgrading**, close BANCUT and back up the [data directory](#files-and-privacy). No migration is needed from v0.5.0. Older libraries are converted automatically. Restore your backup before returning to v0.4.0.
 
-- **Import video** copies the file in checked chunks. Pause and select the same unchanged file with the same title and language to resume in the same local studio profile. Cancel discards the partial copy. After 100%, BANCUT verifies the saved bytes before analysis. Allow time for this final read.
-- **Link original** opens a local file without copying it. Keep the drive connected. BANCUT checks file identity and hashes the original before analysis and export. Use **Relink original** for a moved, byte-identical file. Import changed footage as a new project.
+- **Import video** lists only supported video formats. Choose or drop a video with sound to open the original in place. Keep its drive connected. If you move the file, refresh the project and use **Relink original** to locate it. Import changed footage as a new project.
+- BANCUT uses the filename as the project title and detects the speech language automatically. You can change either in **Settings** after analysis. Re-run analysis to apply a new language.
+- The progress bar names the current stage, including audio extraction and transcription. The estimated time remaining appears to the left of **Pause** when available. The percentage stays to the right of **Cancel**.
+- **Clean export** keeps the original video stream. Choose **Auto**, **MP4**, **MOV** or **WebM** under **Format**. The format must support the source codec. The temporary audio mix is removed after quality checks. Captions and reports remain available.
+
+Existing projects and saved exports stay as they are. Finish any paused file copies in v0.5.0 before switching, or import the original again in v0.5.1.
+
+### Working with long recordings
+
 - **Create 540p preview** makes a smaller playback copy with frequent keyframes. Switch between it and the original on the timeline. Export always uses the source. In **Transcript** or **Captions**, search all cues, enter a time, or focus the list and use arrows, Home, End and Enter to jump to a cue. Caption copy and download include every cue in the selected format, even during search.
-- The queue shows position and stage estimates when available. Closing the desktop app pauses active analysis at a safe boundary and stops active exports and preview creation. Waiting jobs resume on restart. Restart cancelled exports manually. If space is tight, uncheck **Keep separate WAV files**. A temporary mix is still needed for quality checks. Large audio files use RF64, which requires a compatible player.
+- The queue shows position and stage estimates when available. Closing the desktop app pauses active analysis at a safe boundary and stops active exports and preview creation. Waiting jobs resume on restart. Restart cancelled exports manually.
 - **Delete export files** removes one entry and its internal files. Save As videos and linked originals stay on disk. **Clear Cache** deletes all projects and incomplete transfers but keeps downloaded models. Free-space estimates cannot predict every encoder or drive limit.
 - Re-run automatic analysis to check for missed language changes at the ends of speech sections. Older automatic checkpoints may restart. Recognition can still miss or mistime words. Review the transcript and correct it before export.
 - After export, review any warnings. The click check now gives the timestamp of the largest sample jump near a mute. Listen there and compare it with the original.
 
-## Download v0.5.0
+## Download v0.5.1
 
 | System | Installer | Archive |
 |---|---|---|
-| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.5.0/BANCUT-0.5.0-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.5.0/BANCUT-0.5.0-Windows-x64.zip) |
-| Linux x64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.5.0/bancut_0.5.0-1_amd64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.5.0/BANCUT-0.5.0-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.5.0/BANCUT-0.5.0-Linux.zip) |
-| Linux ARM64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.5.0/bancut_0.5.0-1_arm64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.5.0/BANCUT-0.5.0-Linux-arm64.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.5.0/BANCUT-0.5.0-Linux-arm64.zip) |
+| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.5.1/BANCUT-0.5.1-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.5.1/BANCUT-0.5.1-Windows-x64.zip) |
+| Linux x64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.5.1/bancut_0.5.1-1_amd64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.5.1/BANCUT-0.5.1-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.5.1/BANCUT-0.5.1-Linux.zip) |
+| Linux ARM64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.5.1/bancut_0.5.1-1_arm64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.5.1/BANCUT-0.5.1-Linux-arm64.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.5.1/BANCUT-0.5.1-Linux-arm64.zip) |
 
 **First launch requires internet access.** The launcher sets up Python and its dependencies. The first transcription downloads the speech model. The Windows installer is unsigned. Your operating system may warn you or block installation.
 
 ### Windows
 
-- **Installer.** Run `BANCUT-0.5.0-Windows-x64-Setup.exe`, then open **BANCUT** from Start.
+- **Installer.** Run `BANCUT-0.5.1-Windows-x64-Setup.exe`, then open **BANCUT** from Start.
 - **ZIP.** Extract the whole folder to a writable location. Double-click **BANCUT.exe** inside it. Keep the application files together.
 
 Both editions require Microsoft Edge WebView2 Runtime. Setup uses Python 3.12 and downloads missing uv and FFmpeg tools into `.bancut/`. If startup fails, check `.bancut/desktop.log` beside the executable.
@@ -50,7 +57,7 @@ Extract the entire archive into a fresh directory. Open the `BANCUT/` folder and
 **DEB** installs the same folder under `/opt/BANCUT`, resolves dependencies through APT and adds a menu entry. Choose the file matching `dpkg --print-architecture`. On Ubuntu 24.04, run the following in the download directory, then open BANCUT from the applications menu or run `bancut`.
 
 ```sh
-sudo apt install "./bancut_0.5.0-1_$(dpkg --print-architecture).deb"
+sudo apt install "./bancut_0.5.1-1_$(dpkg --print-architecture).deb"
 ```
 
 The desktop launch check runs on x64. ARM64 packages are cross-compiled and checked for matching contents. Native ARM64 startup remains untested.
@@ -63,7 +70,7 @@ Closing the window stops the local service. It uses the first free loopback port
 
 ## Clean your first video
 
-1. **Import video.** Drop a video with sound or open the file picker. Set the optional title and speech language with the sliders button before importing. Analysis starts automatically. **EN / RU** changes the interface language.
+1. **Import video.** Drop a video with sound or open the file picker. Analysis starts automatically. **EN / RU** changes the interface language.
 2. **Review the Timeline.** Drag the waveform, use the arrow keys with the waveform focused, or jump between detections. The player plays the original audio. Use **Transcript** to import corrected SRT, WebVTT or timed JSON if needed. TXT files require supported timecodes. Review the cleaned text in **Captions**.
 3. **Check Clean export.** Gradual mute applies automatically. Resolve preflight errors and check warnings. When copying video, choose a container that supports the original codec. MP4 works for H.264.
 4. **Select Export clean video…** and choose a destination. Save queues the render. Cancel leaves the queue unchanged. Keep BANCUT running and check the exported video and quality report before sharing.
@@ -72,7 +79,7 @@ Gradual mute fades each detected word to silence in the middle and removes it fr
 
 ### Long recordings
 
-**Windows.** Large imports stream to disk. The studio shows the upload percentage, then checks the video. If a previous import left the window black, close that instance and restart from the updated version. Check the library first. If the project is missing, import the original again. During playback, a loading message indicates buffering. Use **Retry** if the player reports an error.
+**Playback.** Keep the drive with the original connected. Checking a large file can take time even when it opens immediately. During playback, a loading message indicates buffering. Use **Retry** if the player reports an error.
 
 Turn the mouse wheel over the waveform to zoom, or use **+** and **−**. Click a group to zoom in, then click a marker to seek. Scroll with Shift + wheel or the lower slider. **Fit all** restores the overview. **Follow playhead** keeps playback in view.
 
@@ -80,9 +87,9 @@ Use **Pause** during analysis and wait for the paused status before closing. **R
 
 **Older projects.** Run analysis again before exporting an older automatic transcript. This realigns speech and mutes with the video clock and generates waveform detail. Uploaded corrections keep their own timestamps. Review old edits. Bleeps and speech replacements become mutes, manual inserts are inactive, and completed exports remain unchanged. Back up the library before switching if you need the old settings.
 
-The default import saves one project copy. Transcription runs in ten-minute sections. Since v0.1.1, uploads have no default size limit. If you set `BANCUT_MAX_UPLOAD_MB`, set it to `0` before launch to disable that limit.
+Transcription runs in ten-minute sections. The upload limit `BANCUT_MAX_UPLOAD_MB` applies only to copies made by v0.5.0 or API clients. Set it to `0` before launch to disable the limit.
 
-For six hours with gradual mute, allow space for the project copy plus about 9 GB for analysis and audio files, and room for the exported video at the destination. Use drives that support files over 4 GiB. Check the marked words before sharing.
+For six hours with gradual mute, allow about 5 GB for analysis and the temporary mix, plus space for the exported video. With the v0.5.0 defaults, allow for a project copy and about 9 GB of analysis and audio files. Use drives that support files over 4 GiB. Check the marked words before sharing.
 
 ## Files and privacy
 
@@ -99,11 +106,11 @@ For six hours with gradual mute, allow space for the project copy plus about 9 G
 
 After current jobs finish, restart BANCUT. BANCUT tries NVIDIA CUDA for speech recognition and falls back to CPU if unavailable. On Windows, the launcher installs cuBLAS in its private environment when it detects a CUDA device. For manual Windows setup, run `python -m pip install nvidia-cublas-cu12` in the same environment. On Linux, make the [GPU libraries](https://github.com/SYSTRAN/faster-whisper#gpu) available before starting Python.
 
-The progress banner shows **GPU (CUDA)** or **CPU** and the current section. **Transcript** shows the device used to generate new transcripts and identifies cached results. Changing the device keeps existing transcripts. Audio extraction, text filtering, caption formatting and mixing still use the CPU. Set `BANCUT_WHISPER_DEVICE` before launch to `cpu` to skip GPU setup or `cuda` to require CUDA. The default is `auto`.
+Changing the device keeps existing transcripts. Audio extraction, text filtering, caption formatting and mixing still use the CPU. Set `BANCUT_WHISPER_DEVICE` before launch to `cpu` to skip GPU setup or `cuda` to require CUDA. The default is `auto`.
 
-For the fastest export with unchanged picture quality, leave **Clean export → Video** on **Original (fastest)**. For H.264 conversion, choose **GPU · H.264 (NVENC)** with **Auto** (MP4), MP4 or MOV. This requires a compatible NVIDIA card, driver and FFmpeg build with NVENC. BANCUT tries CUDA decoding for compatible sources and can decode on the CPU. Re-encoding can reduce quality. For HDR, rotated, interlaced or odd-sized footage, or if the encoder check fails, choose **Original** with a compatible format.
+The studio preserves the original video stream. [API clients](MASTER.md#rendering-performance) can request H.264 conversion with NVENC.
 
-Uploads now compute the cache key while saving. Identical imports can share recognition and waveform results. Timed JSON imports, transcript loading and exports with many muted words also run faster. The library now loads project summaries and fetches detailed quality reports when you open them.
+Identical imports can share recognition and waveform results. The library loads project summaries and fetches detailed quality reports when you open them.
 
 ## Run from source
 

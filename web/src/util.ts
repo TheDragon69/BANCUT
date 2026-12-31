@@ -32,18 +32,6 @@ export function fmtDateTime(iso: string | null | undefined): string {
   });
 }
 
-export function fmtBytes(n: number): string {
-  if (!Number.isFinite(n) || n <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let value = n;
-  let i = 0;
-  while (value >= 1024 && i < units.length - 1) {
-    value /= 1024;
-    i += 1;
-  }
-  return `${value >= 10 || i === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[i]}`;
-}
-
 export function fmtNumber(value: unknown, digits = 2): string {
   if (typeof value === 'number' && Number.isFinite(value)) return value.toFixed(digits).replace(/\.?0+$/, '');
   if (value === null || value === undefined) return '—';

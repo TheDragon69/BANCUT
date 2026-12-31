@@ -1,6 +1,8 @@
 """Desktop UI shared by the Windows and Linux launchers."""
 import os
+import re
 import sys
+import uuid
 from pathlib import Path
 
 import webview
@@ -22,7 +24,36 @@ def _stream_webview_uploads(window):
     window.native.webview.CoreWebView2InitializationCompleted += initialized
 
 
-def show(url, profile):
+def _enable_drops(window, url, drop_dir):
+    """Resolve one desktop drop without sending a path or video bytes to JavaScript."""
+    def dropped(event):
+        request_id = event.get("bancutDrop", "")
+        if not event.get("isTrusted") or not re.fullmatch(r"[a-f0-9]{32}", request_id) or window.get_current_url() != url:
+            return
+        files = event.get("dataTransfer", {}).get("files", [])
+        token = ""
+        if len(files) == 1 and files[0].get("pywebviewFullPath"):
+            file = files[0]
+            path = Path(file["pywebviewFullPath"])
+            try:
+                # pywebview matches native drops by name. Reject stale matches.
+                if path.is_absolute() and path.name == file["name"]:
+                    stat = path.stat()
+                    if stat.st_size == file["size"] and abs(stat.st_mtime_ns // 1_000_000 - file["lastModified"]) < 1000:
+                        ticket = Path(drop_dir) / uuid.uuid4().hex
+                        ticket.write_text(str(path), encoding="utf-8")
+                        token = ticket.name
+            except OSError:
+                pass  # The studio offers the picker when the drop is unavailable.
+        window.run_js(f"window.dispatchEvent(new CustomEvent('bancut-drop-{request_id}', {{detail:'{token}'}}))")
+
+    # React replaces the library when opening a project. Listen on the
+    # document so a subsequent import works after returning to the library.
+    window.dom.document.on("drop", dropped)
+    window.run_js("document.documentElement.dataset.desktopDrop = 'true'")
+
+
+def show(url, profile, drop_dir):
     windows = sys.platform == "win32"
     webview.settings["ALLOW_DOWNLOADS"] = True
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
@@ -43,15 +74,19 @@ def show(url, profile):
         window.events.shown += lambda: print("BANCUT_READY", flush=True)
     smoke = os.environ.get("BANCUT_DESKTOP_SMOKE") == "1"
     loaded = False
-    if smoke:
-        def verify():
-            nonlocal loaded
-            try:
-                loaded = bool(window.evaluate_js("document.querySelector('#root input[type=file]') !== null"))
-            finally:
+
+    def on_load():
+        nonlocal loaded
+        try:
+            if window.get_current_url() == url:
+                _enable_drops(window, url, drop_dir)
+                if smoke:
+                    loaded = bool(window.evaluate_js("document.querySelector('#root button#import-video') !== null"))
+        finally:
+            if smoke:
                 window.destroy()
 
-        window.events.loaded += verify
+    window.events.loaded += on_load
     icon = Path(__file__).with_name("bancut.ico")
     webview.start(gui="edgechromium" if windows else "gtk", private_mode=False,
                   storage_path=profile, icon=str(icon))

@@ -2,7 +2,7 @@ import Icon from './Icon';
 import { type TranslationKey, statusLabel, localizeMessage, useI18n, type TFunction } from '../i18n';
 import { useEffect, useState, type MouseEvent } from 'react';
 import { api, downloadUrl } from '../api';
-import type { Container, Job, Project, QCReport, RenderRecord, VideoEncoder } from '../types';
+import type { Container, Job, Project, QCReport, RenderRecord } from '../types';
 import { fmtDateTime, fmtNumber } from '../util';
 
 const OUTPUT_KINDS: Array<[keyof RenderRecord['outputs'], TranslationKey]> = [
@@ -123,6 +123,7 @@ function RenderRow({ project, render, defaultOpen, remove }: { remove?: () => vo
   const [report, setReport] = useState<QCReport | null>(null);
   const [reportError, setReportError] = useState(false);
   const outputs = OUTPUT_KINDS.filter(([kind]) => Boolean(render.outputs[kind]));
+  const hasAudio = render.outputs.mix || render.outputs.stem_original || render.outputs.stem_inserts;
   return (
     <div className={`render-row status-${render.status}`}>
       <button type="button" className="render-head" onClick={() => setOverride(!open)} aria-expanded={open}>
@@ -158,7 +159,7 @@ function RenderRow({ project, render, defaultOpen, remove }: { remove?: () => vo
                   .catch(() => setReportError(true));
               }
             }}>
-              <summary>{t('render.details')}</summary>
+              <summary>{t(hasAudio ? 'render.detailsAudio' : 'render.details')}</summary>
               <div className="downloads">
                 {outputs.map(([kind, label]) => (
                   <a key={kind} className="btn small ghost" href={downloadUrl(project.id, render.id, kind)}>
@@ -180,7 +181,7 @@ function RenderRow({ project, render, defaultOpen, remove }: { remove?: () => vo
 export interface RenderProps {
   project: Project;
   activeJob: Job | null;
-  onRender: (container: Container | 'auto', encoder: VideoEncoder, keep: boolean) => Promise<boolean>;
+  onRender: (container: Container | 'auto') => Promise<boolean>;
   onRefresh: () => Promise<void>;
   onError: (e: unknown) => void;
 }
@@ -188,8 +189,6 @@ export interface RenderProps {
 export default function RenderPanel({ project, activeJob, onRender, onRefresh, onError, children }: React.PropsWithChildren<RenderProps>) {
   const { t } = useI18n();
   const [container, setContainer] = useState<Container | 'auto'>('auto');
-  const [encoder, setEncoder] = useState<VideoEncoder>('copy');
-  const [keep, setKeep] = useState(true);
   const [older, setOlder] = useState<RenderRecord[]>([]);
   const [end, setEnd] = useState(false);
   useEffect(() => { setOlder([]); setEnd(false); }, [project.renders]);
@@ -208,7 +207,7 @@ export default function RenderPanel({ project, activeJob, onRender, onRefresh, o
   const submit = async () => {
     setSubmitting(true);
     try {
-      await onRender(container, encoder, keep);
+      await onRender(container);
     } finally {
       setSubmitting(false);
     }
@@ -219,35 +218,22 @@ export default function RenderPanel({ project, activeJob, onRender, onRefresh, o
       <section className="card export">
         <div className="card-head">
           <h2>{t('render.clean')}</h2>
+          <span className="pill subtle">{t('action.mute')}</span>
         </div>
         <div className="render-options">
-          <div className="cleanup"><span className="pill subtle">{t('action.mute')}</span></div>
-          <label className="field">
-            <span className="field-label">{t('render.encoder')}</span>
-            <select value={encoder} disabled={busy} onChange={(e) => {
-              const value = e.target.value as VideoEncoder;
-              setEncoder(value);
-              if (value === 'h264_nvenc' && container === 'webm') setContainer('auto');
-            }}>
-              <option value="copy">{t('render.original')}</option>
-              <option value="h264_nvenc">GPU · H.264 (NVENC)</option>
-            </select>
-          </label>
           <label className="field">
             <span className="field-label">{t('render.container')}</span>
             <select value={container} disabled={busy} onChange={(e) => setContainer(e.target.value as Container | 'auto')}>
               <option value="auto">{t('render.containerAuto')}</option>
               <option value="mp4">MP4</option>
               <option value="mov">MOV</option>
-              {encoder === 'copy' && <option value="webm">WebM</option>}
+              <option value="webm">WebM</option>
             </select>
           </label>
-          <label><input type="checkbox" checked={keep} disabled={busy} onChange={e => setKeep(e.target.checked)} /> {t('render.keep')}</label>
           <button type="button" className="btn primary" disabled={busy || !project.preflight.variants.clean.ready} onClick={submit}>
             <Icon name="export" />{submitting ? t('render.choosing') : project.status === 'rendering' ? t('render.jobRunning') : t('render.renderButton')}
           </button>
         </div>
-        {encoder === 'h264_nvenc' && <p className="hint">{t('render.gpuHint')}</p>}
         <p className="hint">{t('render.chooseHint')}</p>
       </section>
       {children}

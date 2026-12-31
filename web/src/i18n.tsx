@@ -20,13 +20,16 @@ function pluralEn(n: number, one: string, many: string): string {
 }
 
 const en = {
-  'upload.link': 'Link original',
-  'upload.changed': 'File changed. Retry to copy from the beginning.',
-  'upload.paused': 'Copy paused. Select the same file to resume.',
   'upload.relink': 'Relink original',
-  'upload.linked': 'Linked',
   'upload.missing': 'Relink the original video. If its content changed, import it as a new project.',
-  'upload.locating': 'Choosing source…',
+  'upload.locating': 'Opening video…',
+  'warn.pickOriginal': 'Use Import video to choose the original.',
+  'warn.videoOnly': 'Choose a supported video file.',
+  'warn.outsideStorage': 'Choose a video outside BANCUT storage.',
+  'warn.cannotOpen': 'Unable to open the selected video.',
+  'warn.cannotRead': 'Cannot read the selected video.',
+  'warn.stableVideo': 'Select a stable video with audio.',
+  'warn.original': 'Cannot overwrite a linked original.',
   'project.cancelJob': 'Cancel this job and discard unfinished output?',
   'project.position': 'Queue',
   'project.eta': 'Stage remaining',
@@ -42,7 +45,6 @@ const en = {
   'cue.go': 'Go to time',
   'cue.jump': 'Jump to cue start',
   'cue.copy': 'Copy cue',
-  'render.keep': 'Keep separate WAV files',
   'render.older': 'Older exports',
   'render.remove': 'Delete export files',
   'render.confirm': 'Delete this export from the library? A video saved via Save As will be kept.',
@@ -85,13 +87,12 @@ const en = {
   'library.clear': 'Clear search',
   'health.system': 'System',
   'health.checking': 'Checking connection…',
-  'upload.checking': 'Checking video…',
   'player.loading': 'Loading video…',
   'upload.drop': 'Drop a video here',
   'upload.release': 'Release to import',
   'upload.single': 'Choose one video at a time.',
   'upload.choose': 'Import video',
-  'upload.about': 'Find profanity in English or Russian speech and export a clean video.',
+  'upload.about': 'BANCUT opens the original without copying it. Keep the file in place while you work.',
   'player.volume': 'Volume',
   'player.speed': 'Playback speed',
   'player.previous': 'Previous detection',
@@ -105,9 +106,7 @@ const en = {
   'nav.skip': 'Skip to content',
   'warn.noSpeech': "No speech detected in the video.",
   'job.transcribing': "Transcribing audio",
-  'job.transcribingWindow': ({ device, index, total }) => `Transcribing audio · ${device} · ${index}/${total}`,
   'transcript.cached': 'Cached transcript',
-  'upload.options': 'Import settings',
   'common.chooseFile': "Choose file",
   'common.noFile': "No file selected",
   'pipeline.5': "mix + mux + QC",
@@ -169,12 +168,8 @@ const en = {
   // ---------------------------------------------------------------- upload + projects
   'upload.heading': 'New project',
   'upload.subtitle': "Choose a video to start automatic transcription and analysis.",
-  'upload.videoFile': 'Video file',
-  'upload.videoHint': 'MP4, MOV, WebM, MKV, AVI, TS… dragged or picked here',
   'upload.title': 'Title',
-  'upload.titlePlaceholder': 'Defaults to the file name',
   'upload.languageHint': 'Speech language',
-  'upload.langAuto': 'Auto-detect',
   'lang.english': 'English',
   'lang.russian': 'Russian',
   'projects.emptyTitle': 'No projects yet',
@@ -266,8 +261,6 @@ const en = {
   'render.container': 'Format',
   'render.containerAuto': 'Auto',
   'render.encoder': 'Video',
-  'render.original': 'Original (fastest)',
-  'render.gpuHint': 'NVENC converts video to H.264 on an NVIDIA GPU. Auto selects MP4. Re-encoding can reduce quality.',
   'job.gpuCheck': 'Checking NVIDIA hardware encoding',
   'job.gpuMix': 'Mixing audio and encoding H.264 on GPU (NVENC)',
   'job.gpuUnavailable': 'NVENC could not encode this video. Check FFmpeg and the NVIDIA driver or choose original video.',
@@ -287,7 +280,8 @@ const en = {
   'render.saved': 'Video saved',
   'render.saveError': 'Could not save the video.',
   'render.saveHint': 'To choose a folder, right-click and select “Save link as…”.',
-  'render.details': 'Captions, audio & quality report',
+  'render.details': 'Captions & quality report',
+  'render.detailsAudio': 'Captions, audio & quality report',
 
   // ---------------------------------------------------------------- runtime: QC checks (server-generated)
   'qc.item.video_copied': 'Video stream copied',
@@ -399,7 +393,7 @@ const en = {
     'Source: {filename} · {codec} {width}×{height} @ {fps} · audio {acodec} {rate} Hz / {channels} ch',
   'settings.dangerHeading': 'Danger zone',
   'settings.dangerHint':
-    'Deleting the project removes the uploaded video, renders, captions and QC reports from this machine.',
+    'Deleting this project removes its internal files. The original video and exports saved outside the project stay on disk.',
   'settings.deleteProject': 'Delete project',
   'settings.confirmDelete': ({ name }) =>
     `Delete project "${name}", its internal files and its unshared cache? This cannot be undone.`,
@@ -417,13 +411,16 @@ export type TranslationKey = keyof typeof en;
 export type TFunction = (key: TranslationKey, vars?: Vars) => string;
 
 const ru: Record<TranslationKey, Entry> = {
-  'upload.link': 'Открыть без копии',
-  'upload.changed': 'Файл изменился. Повторите копирование с начала.',
-  'upload.paused': 'Копирование приостановлено. Выберите тот же файл, чтобы продолжить.',
   'upload.relink': 'Указать оригинал',
-  'upload.linked': 'Без копии',
   'upload.missing': 'Укажите оригинал. Если содержимое изменилось, импортируйте видео в новый проект.',
-  'upload.locating': 'Выбор файла…',
+  'upload.locating': 'Открываем видео…',
+  'warn.pickOriginal': 'Нажмите «Импортировать видео» и выберите оригинал.',
+  'warn.videoOnly': 'Выберите видеофайл в поддерживаемом формате.',
+  'warn.outsideStorage': 'Выберите видео вне папки данных BANCUT.',
+  'warn.cannotOpen': 'Не удалось открыть выбранное видео.',
+  'warn.cannotRead': 'Не удалось прочитать выбранное видео.',
+  'warn.stableVideo': 'Выберите видео со звуком и дождитесь завершения записи файла.',
+  'warn.original': 'Нельзя перезаписать оригинал видео.',
   'project.cancelJob': 'Отменить задачу и удалить незавершённый результат?',
   'project.position': 'Очередь',
   'project.eta': 'До конца этапа',
@@ -439,7 +436,6 @@ const ru: Record<TranslationKey, Entry> = {
   'cue.go': 'Перейти ко времени',
   'cue.jump': 'К началу реплики',
   'cue.copy': 'Копировать реплику',
-  'render.keep': 'Сохранить отдельные WAV',
   'render.older': 'Ранние экспорты',
   'render.remove': 'Удалить файлы экспорта',
   'render.confirm': 'Удалить этот экспорт из библиотеки? Видео, сохранённое через диалог выбора файла, останется.',
@@ -482,13 +478,12 @@ const ru: Record<TranslationKey, Entry> = {
   'library.clear': 'Сбросить поиск',
   'health.system': 'Система',
   'health.checking': 'Проверка соединения…',
-  'upload.checking': 'Проверяем видео…',
   'player.loading': 'Загружаем видео…',
   'upload.drop': 'Перетащите видео сюда',
   'upload.release': 'Отпустите для импорта',
   'upload.single': 'Выберите один видеофайл.',
   'upload.choose': 'Импортировать видео',
-  'upload.about': 'Найдите мат в русской и английской речи и сохраните видео без него.',
+  'upload.about': 'BANCUT открывает оригинал без копирования. Оставьте файл на месте, пока работаете с проектом.',
   'player.volume': 'Громкость',
   'player.speed': 'Скорость воспроизведения',
   'player.previous': 'Предыдущая отметка',
@@ -502,9 +497,7 @@ const ru: Record<TranslationKey, Entry> = {
   'nav.skip': 'К содержимому',
   'warn.noSpeech': "В видео не обнаружена речь.",
   'job.transcribing': "Распознавание речи",
-  'job.transcribingWindow': ({ device, index, total }) => `Распознавание речи · ${device} · ${index}/${total}`,
   'transcript.cached': 'Транскрипт из кеша',
-  'upload.options': 'Настройки импорта',
   'common.chooseFile': "Выбрать файл",
   'common.noFile': "Файл не выбран",
   'pipeline.5': "сведение, сборка и проверка",
@@ -566,12 +559,8 @@ const ru: Record<TranslationKey, Entry> = {
   // ---------------------------------------------------------------- upload + projects
   'upload.heading': 'Новый проект',
   'upload.subtitle': "Выберите видео. Расшифровка речи и анализ начнутся автоматически.",
-  'upload.videoFile': 'Видеофайл',
-  'upload.videoHint': 'MP4, MOV, WebM, MKV, AVI, TS… перетащите или выберите здесь',
   'upload.title': 'Название',
-  'upload.titlePlaceholder': 'По умолчанию — имя файла',
   'upload.languageHint': 'Язык речи',
-  'upload.langAuto': 'Автоопределение',
   'lang.english': 'Английский',
   'lang.russian': 'Русский',
   'projects.emptyTitle': 'Проектов пока нет',
@@ -664,8 +653,6 @@ const ru: Record<TranslationKey, Entry> = {
   'render.container': 'Формат',
   'render.containerAuto': 'Авто',
   'render.encoder': 'Видео',
-  'render.original': 'Оригинал (быстрее)',
-  'render.gpuHint': 'NVENC преобразует видео в H.264 на видеокарте NVIDIA. В режиме «Авто» используется MP4. При перекодировании возможна потеря качества.',
   'job.gpuCheck': 'Проверка аппаратного кодирования NVIDIA',
   'job.gpuMix': 'Сведение звука и кодирование H.264 на видеокарте (NVENC)',
   'job.gpuUnavailable': 'NVENC не удалось закодировать видео. Проверьте FFmpeg и драйвер NVIDIA или выберите «Оригинал».',
@@ -685,7 +672,8 @@ const ru: Record<TranslationKey, Entry> = {
   'render.saved': 'Видео сохранено',
   'render.saveError': 'Не удалось сохранить видео.',
   'render.saveHint': 'Чтобы выбрать папку, нажмите правой кнопкой и выберите «Сохранить ссылку как…».',
-  'render.details': 'Субтитры, звук и отчёт о качестве',
+  'render.details': 'Субтитры и отчёт о качестве',
+  'render.detailsAudio': 'Субтитры, звук и отчёт о качестве',
 
   // ---------------------------------------------------------------- runtime: QC checks (server-generated)
   'qc.item.video_copied': 'Видеопоток скопирован',
@@ -796,7 +784,7 @@ const ru: Record<TranslationKey, Entry> = {
     'Исходник: {filename} · {codec} {width}×{height} @ {fps} · аудио {acodec} {rate} Гц / {channels} кан.',
   'settings.dangerHeading': 'Опасная зона',
   'settings.dangerHint':
-    'Удаление проекта стирает загруженное видео, рендеры, субтитры и QC-отчёты с этого компьютера.',
+    'При удалении проекта удаляются его внутренние файлы. Оригинал видео и файлы экспорта вне проекта останутся на диске.',
   'settings.deleteProject': 'Удалить проект',
   'settings.confirmDelete': ({ name }) =>
     `Удалить проект «${name}», его внутренние файлы и кэш, который не используют другие проекты? Это действие необратимо.`,
@@ -939,7 +927,6 @@ for (const key of Object.keys(en) as TranslationKey[]) {
 
 const messagePatterns: [RegExp, TranslationKey][] = [
   [/^Mix (?<mix>[\d.]+)s, analysis (?<expected>[\d.]+)s, output discontinuity: (?<gap>\w+)\.$/, 'qc.clock'],
-  [/^Transcribing audio · (?<device>GPU \(CUDA\)|CPU) · (?<index>\d+)\/(?<total>\d+)$/, 'job.transcribingWindow'],
   [/^Done — QC (?<overall>\w+)$/, 'job.doneQc'],
   [/^Flagged terms in metadata: (?<words>.+)\. Clean metadata before publishing to broad feeds\.$/, 'pre.metadata.flagged'],
   [/^Video stream matches source \((?<codec>\S+) (?<width>\d+)x(?<height>\d+) @ (?<fps>.+)\) and was muxed with -c:v copy\.$/, 'qc.video.ok'],
@@ -955,6 +942,7 @@ const messagePatterns: [RegExp, TranslationKey][] = [
 
 export function localizeMessage(t: TFunction, text?: string | null): string {
   if (!text) return '';
+  if (text.startsWith('Transcribing audio · ')) return t('job.transcribing');
   const key = messageKeys.get(text);
   if (key) return t(key);
   const separator = text.indexOf(': ');

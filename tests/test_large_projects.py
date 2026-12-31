@@ -139,6 +139,48 @@ def test_link_move_modification_and_model_ownership(monkeypatch, tmp_path, demo_
         model.unlink()
 
 
+def test_desktop_drop_and_clean_export_keep_original(monkeypatch, tmp_path, demo_video):
+    drop_dir = tmp_path / "drops"
+    drop_dir.mkdir()
+    monkeypatch.setattr(main.app.state, "drop_dir", str(drop_dir), raising=False)
+    ticket = drop_dir / ("a" * 32)
+    original = tmp_path / "Мой ролик.mp4"
+    shutil.copyfile(demo_video, original)
+    ticket.write_text(str(original), encoding="utf-8")
+    output = tmp_path / "clean.mov"
+    monkeypatch.setattr(destination, "choose_video", lambda *_: output)
+    monkeypatch.setattr(destination, "choose_source", lambda _: None)
+    monkeypatch.setattr(asr, "transcribe", lambda *a, **k: {"source": "asr", "cues": [], "words": []})
+    with TestClient(main.app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000)) as client:
+        route = "/api/projects/link"
+        assert client.post(route).status_code == 204
+        assert client.post(route, params={"drop_id": str(original)}).status_code == 422
+        url = route + "?drop_id=" + ticket.name
+        assert client.post(url, headers={"origin": "http://other"}).status_code == 403
+        assert client.get("/api/projects").json() == []
+        result = client.post(url)
+        assert result.status_code == 201 and not ticket.exists()
+        assert client.post(url).status_code == 422
+        project = result.json()["project"]
+        assert project["linked"] and project["title"] == original.stem and project["language_hint"] == "auto"
+        assert project["source_path"] == original.name
+        assert wait_job(client, result.json()["job"]["id"])["status"] == "done"
+        folder = config.PROJECTS_DIR / project["id"]
+        assert not list(folder.glob("source.*"))
+        base = "/api/projects/" + project["id"]
+        render = client.post(base + "/render", json={
+            "variant": "clean", "quality": "final", "container": "mov", "video_encoder": "copy",
+            "keep_stems": False, "choose_destination": True,
+        }).json()
+        assert wait_job(client, render["job"]["id"])["status"] == "done"
+        assert not list(folder.rglob("*.wav"))
+        record = db.get_render(project["id"], render["render"]["id"])
+        assert record.outputs.srt and record.outputs.vtt and record.outputs.qc_json
+        assert any(c.id == "video_copied" and c.status == "pass" for c in record.qc.checks)
+        assert client.delete("/api/cache-and-projects").status_code == 204
+        assert output.exists() and original.read_bytes() == demo_video.read_bytes()
+
+
 def test_chunk_resume_and_verified_finish(client, demo_video, monkeypatch):
     raw = demo_video.read_bytes()
     monkeypatch.setattr(transfers, "CHUNK", len(raw) // 2 + 1)

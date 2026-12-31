@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errorLines } from './api';
 import type {
   Container,
-  VideoEncoder,
   Health,
   Job,
   Project,
@@ -180,9 +179,9 @@ function ProjectView({
   );
 
   const startRender = useCallback(
-    async (container: Container | 'auto', encoder: VideoEncoder, keep: boolean): Promise<boolean> => {
+    async (container: Container | 'auto'): Promise<boolean> => {
       try {
-        const res = await api.startRender(projectId, container, encoder, keep);
+        const res = await api.startRender(projectId, container);
         if (!res) return false; // Cancelled the native Save As dialog.
         requestSeq.current += 1;
         setJob(res.job);
@@ -302,23 +301,27 @@ function ProjectView({
     }
   };
 
+  const percent = Math.round((job?.progress ?? 0) * 100) + '%';
   const jobBanner = job && (job.status === 'queued' || job.status === 'running') && (
     <div className="job-banner" role="status">
       <div className="job-banner-head">
         <Icon name="waveform" />
         <strong>{job.type === 'preview' ? t('job.preview') : job.type === 'render' ? t('project.jobRendering') : t('project.jobAnalyzing')}</strong>
         <span className="muted">{localizeMessage(t, job.message) || (job.status === 'queued' ? t('project.queued') : t('project.working'))}</span>
-        <span className="spacer" />
-        {!!job.queue_position && <span>{t('project.position')} #{job.queue_position}</span>}
-        {!!job.eta_seconds && <span>{t('project.eta')} {fmtDuration(job.eta_seconds)}</span>}
-        {(stopping ? <span>{t('project.stopping')}</span> : <>
-          {job.type === 'analyze' && <button type="button" className="btn small" onClick={() => void stop('pause')}>{t('player.pause')}</button>}
-          <button type="button" className="btn small ghost" onClick={() => void stop('cancel')}>{t('common.cancel')}</button>
-        </>)}
-        <span className="mono">{Math.round(job.progress * 100)}%</span>
+        <div className="job-controls">
+          {!!job.queue_position && <span>{t('project.position')} #{job.queue_position}</span>}
+          {job.eta_seconds != null && <span className="job-eta" title={t('project.eta')}>
+            <span>{t('project.eta')} </span>{fmtDuration(job.eta_seconds)}
+          </span>}
+          {stopping ? <span>{t('project.stopping')}</span> : <>
+            {job.type === 'analyze' && <button type="button" className="btn small" onClick={() => void stop('pause')}>{t('player.pause')}</button>}
+            <button type="button" className="btn small ghost" onClick={() => void stop('cancel')}>{t('common.cancel')}</button>
+          </>}
+          <span className="mono">{percent}</span>
+        </div>
       </div>
       <div className="progress-line">
-        <div className="progress-fill" style={{ width: `${Math.round(job.progress * 100)}%` }} />
+        <div className="progress-fill" style={{ width: percent }} />
       </div>
     </div>
   );
@@ -346,11 +349,10 @@ function ProjectView({
           </div>
         </div>
         <div className="project-header-actions">
-          {project.linked && <>
-            <span className="pill subtle">{t('upload.linked')}</span>
+          {project.linked && !project.source_url && (
             <button className="btn small" disabled={busy} onClick={() => void api.relink(projectId)
               .then(p => { if (p) setProject(p); }).catch(e => notify('error', errorLines(e)))}>{t('upload.relink')}</button>
-          </>}
+          )}
           <button
             type="button"
             className="btn small ghost"

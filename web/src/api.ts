@@ -2,10 +2,8 @@ import { currentLang, translate } from './i18n';
 import type {
   CaptionsPreview,
   Container,
-  VideoEncoder,
   Health,
   Job,
-  Language,
   Project,
   ProjectSummary,
   RenderRecord,
@@ -88,10 +86,11 @@ export const api = {
 
   listProjects: () => request<ProjectSummary[]>('/api/projects'),
   getProject: (id: string) => request<Project>(`/api/projects/${id}?compact=true`),
-  createProject: copyVideo,
-  link: (title: string, language_hint: string) =>
-    request<{project: Project; job: Job} | undefined>('/api/projects/link?' +
-      new URLSearchParams({ title, language_hint, ui_language: currentLang() }), {method: 'POST'}),
+  importVideo: (dropId?: string) => {
+    const params = new URLSearchParams({ ui_language: currentLang() });
+    if (dropId) params.set('drop_id', dropId);
+    return request<{project: Project; job: Job} | undefined>('/api/projects/link?' + params, {method: 'POST'});
+  },
   relink: (id: string) => request<Project | undefined>(`/api/projects/${id}/relink?ui_language=${currentLang()}`, {method: 'POST'}),
   preview: (id: string) => request<{job: Job}>(`/api/projects/${id}/preview`, {method: 'POST'}),
   history: (id: string, offset: number) => request<RenderRecord[]>(`/api/projects/${id}/renders?offset=${offset}`),
@@ -113,11 +112,11 @@ export const api = {
   stopAnalysis: (id: string, command: 'pause' | 'cancel') =>
     request<{ requested: string }>(`/api/jobs/${id}/${command}`, { method: 'POST' }),
 
-  startRender: (projectId: string, container: Container | 'auto', video_encoder: VideoEncoder, keep_stems: boolean) =>
+  startRender: (projectId: string, container: Container | 'auto') =>
     request<{ job: Job; render: RenderRecord } | undefined>(
       `/api/projects/${projectId}/render`,
       json('POST', {
-        variant: 'clean', quality: 'final', container, video_encoder, keep_stems,
+        variant: 'clean', quality: 'final', container, video_encoder: 'copy', keep_stems: false,
         choose_destination: true, ui_language: currentLang(),
       }),
     ),
@@ -143,71 +142,4 @@ export function errorLines(err: unknown): string[] {
     return err.details.length ? [err.message, ...err.details] : [err.message];
   }
   return [err instanceof Error ? err.message : String(err)];
-}
-
-interface Transfer {
-  id: string;
-  offset: number;
-  chunk_size: number;
-  hashes: string[];
-}
-
-async function copyVideo(video: File, title: string, language_hint: string, signal: AbortSignal,
-                         progress: (bytes: number, speed: number) => void) {
-  const base = '/api/transfers';
-  const key = 'bancut.transfer.' + JSON.stringify([video.name, video.size, video.lastModified, title, language_hint]);
-  let transfer: Transfer | undefined;
-  const token = localStorage.getItem(key);
-  if (token) {
-    try {
-      transfer = await request<Transfer>(base + '/' + token);
-    } catch (error) {
-      if (!(error instanceof ApiError && error.status === 404)) throw error;
-    }
-  }
-  if (!transfer) {
-    transfer = await request<Transfer>(base, json('POST', { filename: video.name, size: video.size, title, language_hint }));
-    localStorage.setItem(key, transfer.id);
-  }
-  const url = base + '/' + transfer.id;
-  const start = performance.now();
-  const chunk = transfer.chunk_size;
-  try {
-    for (let offset = 0; offset < video.size; offset += chunk) {
-      signal.throwIfAborted();
-      const part = video.slice(offset, offset + chunk);
-      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await part.arrayBuffer()));
-      const sha = Array.from(digest, b => b.toString(16).padStart(2, '0')).join('');
-      if (offset < transfer.offset) {
-        if (transfer.hashes[offset / chunk] !== sha) {
-          await request(url, { method: 'DELETE' });
-          localStorage.removeItem(key);
-          throw new Error(translate(currentLang(), 'upload.changed'));
-        }
-      } else {
-        await request(url + '?offset=' + offset + '&sha256=' + sha, { method: 'PUT', body: part, signal });
-      }
-      const bytes = offset + part.size;
-      progress(bytes, bytes * 1000 / Math.max(1, performance.now() - start));
-    }
-    signal.throwIfAborted();
-    const result = await request<{ project: Project; job: Job }>(url + '/finish', { method: 'POST', signal });
-    localStorage.removeItem(key);
-    return result;
-  } catch (error) {
-    // A failed integrity check or invalid video cannot be fixed by retrying the same bytes.
-    if ((signal.aborted && signal.reason === 'cancel') || (error instanceof ApiError && error.status === 422)) {
-      // The server can still be closing the disconnected request.
-      for (let i = 0; i < 10; i++) {
-        try {
-          await request(url, { method: 'DELETE' });
-          localStorage.removeItem(key);
-          break;
-        } catch {
-          await new Promise(resolve => setTimeout(resolve, 200));
-        }
-      }
-    }
-    throw error;
-  }
 }

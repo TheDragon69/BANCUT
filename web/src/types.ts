@@ -236,7 +236,6 @@ export interface CuePage {
   total: number;
   offset: number;
   source: string;
-  devices?: string[];
   engine?: string | null;
   model?: string | null;
   language?: string | null;

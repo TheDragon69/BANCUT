@@ -94,6 +94,9 @@ def test_stop_analysis_at_window_boundary(client, demo_video, monkeypatch, comma
     pid = body["project"]["id"]
     try:
         assert entered.wait(10)
+        running = client.get(f"/api/jobs/{job}").json()
+        assert running["message"] == "Transcribing audio"
+        assert running["progress"] == pytest.approx(.30)
         assert client.post(f"/api/jobs/{job}/{command}").status_code == 202
     finally:
         finish.set()

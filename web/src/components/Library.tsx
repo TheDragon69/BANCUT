@@ -1,8 +1,8 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { api, errorLines } from '../api';
 import { localizeMessage, statusLabel, useI18n } from '../i18n';
 import type { Job, Project, ProjectSummary } from '../types';
-import { fmtBytes, fmtDateTime, fmtDuration } from '../util';
+import { fmtDateTime, fmtDuration } from '../util';
 import Icon from './Icon';
 
 interface Props {
@@ -30,39 +30,45 @@ function Signal({ right = false }: { right?: boolean }) {
   );
 }
 
+// A web File has no local path. The desktop drop handler supplies a one-use
+// reference to the original. Never fall back to uploading the file.
+function dropReference(event: DragEvent): Promise<string> {
+  const requestId = crypto.randomUUID().replaceAll('-', '');
+  const name = 'bancut-drop-' + requestId;
+  return new Promise(resolve => {
+    const finish = (event?: Event) => {
+      window.clearTimeout(timer);
+      window.removeEventListener(name, finish);
+      resolve((event as CustomEvent<string> | undefined)?.detail || '');
+    };
+    const timer = window.setTimeout(finish, 4000);
+    window.addEventListener(name, finish);
+    Object.assign(event, { bancutDrop: requestId });
+  });
+}
+
+const videoFormats = ['MP4', 'MOV', 'WebM', 'MKV', 'AVI', 'TS', 'M4V', 'FLV', 'WMV', 'MPG', 'MPEG'];
+
 function ImportVideo({ onCreated }: Pick<Props, 'onCreated'>) {
   const { t } = useI18n();
-  const picker = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState<File | null>(null);
-  const [title, setTitle] = useState('');
-  const [language, setLanguage] = useState('auto');
-  const [bytes, setBytes] = useState(0);
-  const [speed, setSpeed] = useState(0);
-  const controller = useRef<AbortController | null>(null);
-  const percent = file?.size ? Math.floor(bytes / file.size * 100) : 0;
   const [submitting, setSubmitting] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [options, setOptions] = useState(false);
   const [error, setError] = useState('');
 
-  const submit = async (video: File | null) => {
+  const submit = async (drop?: DragEvent) => {
     if (submitting) return;
-    setFile(video);
     setError('');
-    setBytes(0);
-    setSpeed(0);
-    const task = new AbortController();
-    controller.current = task;
     setSubmitting(true);
     try {
-      const result = video ? await api.createProject(video, title.trim(), language, task.signal,
-        (n, rate) => { setBytes(n); setSpeed(rate); }) : await api.link(title.trim(), language);
+      const dropId = drop && document.documentElement.dataset.desktopDrop ? await dropReference(drop) : undefined;
+      if (drop && !dropId) {
+        setError(t('warn.pickOriginal'));
+        return;
+      }
+      const result = await api.importVideo(dropId);
       if (result) onCreated(result.project, result.job);
     } catch (err) {
-      if (task.signal.aborted) {
-        if (task.signal.reason === 'pause') setError(t('upload.paused'));
-        else setFile(null);
-      } else setError(errorLines(err).join(' '));
+      setError(errorLines(err).map(line => localizeMessage(t, line)).join(' '));
     } finally {
       setSubmitting(false);
     }
@@ -72,7 +78,7 @@ function ImportVideo({ onCreated }: Pick<Props, 'onCreated'>) {
     <section className={dragging ? 'import dragging' : 'import'}
       onDragOver={event => {
         event.preventDefault();
-        if (!submitting && event.dataTransfer.types.includes('Files')) setDragging(true);
+        if (!submitting && document.documentElement.dataset.desktopDrop && event.dataTransfer.types.includes('Files')) setDragging(true);
       }}
       onDragLeave={event => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
@@ -82,58 +88,24 @@ function ImportVideo({ onCreated }: Pick<Props, 'onCreated'>) {
         setDragging(false);
         if (submitting) return;
         const files = event.dataTransfer.files;
-        if (files.length === 1) void submit(files[0]);
-        else {
-          setFile(null);
-          setError(t('upload.single'));
-        }
+        if (files.length !== 1) setError(t('upload.single'));
+        else if (!videoFormats.some(format => files[0].name.toLowerCase().endsWith('.' + format.toLowerCase()))) {
+          setError(t('warn.videoOnly'));
+        } else void submit(event.nativeEvent);
       }}>
       <div className="import-target" aria-live="polite">
         <Signal /><Signal right />
-        <h1>{submitting
-          ? !file ? t('upload.locating') : percent === 100 ? t('upload.checking') : `${t('common.uploading')} ${percent}%`
-          : dragging ? t('upload.release') : t('upload.drop')}</h1>
-        {submitting && file && <progress aria-label={t('common.uploading')} value={percent} max={100} />}
-        <p>{file ? `${file.name} (${fmtBytes(file.size)})` : t('upload.about')}</p>
-        {submitting && file && speed > 0 && <p className="mono">{fmtBytes(bytes)} · {fmtBytes(speed)}/s · {fmtDuration((file.size - bytes) / speed)}</p>}
-        <div className="import-actions">
-          <input type="file" hidden ref={picker} accept="video/*,.mkv,.mov,.webm,.avi,.ts,.m4v,.wmv,.mpg,.mpeg,.flv"
-            onChange={event => {
-              const video = event.target.files?.[0];
-              event.target.value = '';
-              if (video) void submit(video);
-            }} />
-          {submitting && file ? <>
-            {percent < 100 && <button className="btn" onClick={() => controller.current?.abort('pause')}>{t('player.pause')}</button>}
-            <button className="btn" onClick={() => controller.current?.abort('cancel')}>{t('common.cancel')}</button>
-          </> : <>
-          <button className="btn primary" disabled={submitting} onClick={() => picker.current?.click()}>
-            <Icon name="upload" />{t('upload.choose')}
-          </button>
-          <button className="btn" disabled={submitting} onClick={() => void submit(null)}>{t('upload.link')}</button>
-          <button className="btn square" title={t('upload.options')} aria-label={t('upload.options')}
-            aria-expanded={options} disabled={submitting} onClick={() => setOptions(!options)}>
-            <Icon name="settings" />
-          </button></>}
-        </div>
-        <span className="formats">MP4, MOV, WebM, MKV, AVI, TS, M4V, FLV, WMV, MPG, MPEG</span>
+        <h1>{submitting ? t('upload.locating') : dragging ? t('upload.release') : <>
+          <span className="drop-title">{t('upload.drop')}</span>
+          <span className="picker-title">{t('upload.heading')}</span>
+        </>}</h1>
+        <p>{t('upload.about')}</p>
+        <button id="import-video" className="btn primary" disabled={submitting} onClick={() => void submit()}>
+          <Icon name="upload" />{t('upload.choose')}
+        </button>
+        <span className="formats">{videoFormats.join(', ')}</span>
       </div>
-      {options && <div className="import-options form-grid two">
-        <label className="field">{t('upload.title')}
-          <input type="text" disabled={submitting} maxLength={160} value={title} onChange={e => setTitle(e.target.value)}
-            placeholder={t('upload.titlePlaceholder')} />
-        </label>
-        <label className="field">{t('upload.languageHint')}
-          <select value={language} disabled={submitting} onChange={e => setLanguage(e.target.value)}>
-            <option value="auto">{t('upload.langAuto')}</option>
-            <option value="ru">{t('lang.russian')}</option>
-            <option value="en">{t('lang.english')}</option>
-          </select>
-        </label>
-      </div>}
-      {error && <div className="inline-error" role="alert">
-        {error} {file && <button className="btn small" onClick={() => void submit(file)}>{t('common.retry')}</button>}
-      </div>}
+      {error && <div className="inline-error" role="alert">{error}</div>}
     </section>
   );
 }

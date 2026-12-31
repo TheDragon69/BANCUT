@@ -140,9 +140,8 @@ def _load_or_create_transcript(
 
     cache.track(transcript_path.parent, cached)
 
-    def report_window(device: str, index: int, total: int) -> None:
-        label = "GPU (CUDA)" if device == "cuda" else "CPU"
-        progress(0.30 + 0.25 * (index - 1) / total, f"Transcribing audio · {label} · {index}/{total}")
+    def report_window(_device: str, index: int, total: int) -> None:
+        progress(0.30 + 0.25 * (index - 1) / total, "Transcribing audio")
 
     with _wait_for_cache(key, check_stop):
         hit = cached.exists()

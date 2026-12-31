@@ -1,6 +1,9 @@
-"""Local Save As must finish before the render starts."""
+"""Native source selection and Save As validation."""
 
+import json
+from fnmatch import fnmatch
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,6 +16,52 @@ from helpers import upload_project, wait_job
 def local_client():
     with TestClient(main.app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000)) as client:
         yield client
+
+
+@pytest.mark.parametrize(("language", "label"), [("en", "Video files"), ("ru", "Видеофайлы")])
+def test_source_picker_offers_only_supported_videos(monkeypatch, language, label):
+    tk = pytest.importorskip("tkinter")
+    from tkinter import filedialog
+
+    picker = Mock(return_value="")
+    monkeypatch.setattr(tk, "Tk", Mock())
+    monkeypatch.setattr(filedialog, "askopenfilename", picker)
+
+    def run_dialog(args, **kwargs):
+        return Mock(stdout=json.dumps(destination._dialog(*args[2:])))
+
+    monkeypatch.setattr(destination.subprocess, "run", run_dialog)
+    assert destination.choose_source(language) is None
+    (filetype,) = picker.call_args.kwargs["filetypes"]
+    assert filetype[0] == label
+    patterns = filetype[1]
+    for ext in config.ALLOWED_VIDEO_EXT:
+        assert any(fnmatch("clip" + ext, p) for p in patterns)
+        assert any(fnmatch("clip" + ext.upper(), p) for p in patterns)
+    for name in ("notes.txt", "speech.wav", "poster.png", "clip.mp4.exe", "document"):
+        assert not any(fnmatch(name, p) for p in patterns)
+
+
+def test_non_video_selection_or_drop_never_creates_project(local_client, tmp_path, monkeypatch):
+    note = tmp_path / "note.txt"
+    note.write_text("not a video", encoding="utf-8")
+    monkeypatch.setattr(destination, "choose_source", lambda _: note)
+    url = "/api/projects/link"
+    result = local_client.post(url)
+    assert result.status_code == 422 and result.json()["detail"] == "Choose a supported video file."
+
+    monkeypatch.setattr(main.app.state, "drop_dir", str(tmp_path), raising=False)
+    ticket = tmp_path / ("b" * 32)
+    fake = tmp_path / "fake.mp4"
+    fake.write_bytes(note.read_bytes())
+    audio = tmp_path / "audio.mp4"
+    ffmpeg.ffmpeg(["-f", "lavfi", "-i", "anullsrc=d=0.1", "-c:a", "aac", str(audio)])
+    for path in (note, fake, audio):
+        ticket.write_text(str(path), encoding="utf-8")
+        response = local_client.post(url, params={"drop_id": ticket.name})
+        assert response.status_code == 422 and not ticket.exists()
+    assert local_client.get("/api/projects").json() == []
+    assert not list(config.PROJECTS_DIR.iterdir())
 
 
 def test_cancel_invalid_or_remote_dialog_never_queues(local_client, demo_video, monkeypatch, tmp_path):

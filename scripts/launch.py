@@ -4,6 +4,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from contextlib import contextmanager
@@ -71,17 +72,21 @@ def main():
 
     with lock_library(config.DATA_DIR):
         try:
-            with studio() as url:
+            with tempfile.TemporaryDirectory(prefix="bancut-drops-") as drop_dir, studio() as url:
+                from app.main import app
+                # The GTK window runs in a separate interpreter. Only the native
+                # window writes paths here. The studio receives a one-use ID.
+                app.state.drop_dir = drop_dir
                 profile = str(config.DATA_DIR / "desktop")
                 if os.environ.get("BANCUT_NO_BROWSER"):
                     print(url, flush=True)
                     threading.Event().wait()
                 elif sys.platform == "linux":
                     # GTK bindings belong to the distribution's Python.
-                    subprocess.run([os.environ["BANCUT_GTK_PYTHON"], "-m", "scripts.window", url, profile], check=True)
+                    subprocess.run([os.environ["BANCUT_GTK_PYTHON"], "-m", "scripts.window", url, profile, drop_dir], check=True)
                 else:
                     from scripts.window import show
-                    show(url, profile)
+                    show(url, profile, drop_dir)
         finally:
             manager.shutdown()
 

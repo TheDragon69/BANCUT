@@ -65,9 +65,9 @@ button, .btn, summary, select { transition: background-color .14s, color .14s, b
 .app-shell { overflow-wrap: anywhere; }
 .main { max-width: 1540px; margin: 0 auto; padding: 24px clamp(18px, 3.2vw, 52px) 48px; }
 .topbar, .brand, .nav-tabs, .segmented, .card-head, .input-row, .form-actions, .library-head, .hits, .clip-title,
-.project-header, .project-header-main, .project-header-actions, .project-meta, .project-tabs, .job-banner-head,
+.project-header, .project-header-main, .project-header-actions, .project-meta, .project-tabs, .job-banner-head, .job-controls,
 .captions-toolbar, .player-controls, .timeline-key, .render-head, .preflight-label, .metric,
-.chip-row, .qc-check-label, .import-actions, .search, .toast, .downloads, .file-picker {
+.chip-row, .qc-check-label, .search, .toast, .downloads, .file-picker {
   display: flex; align-items: center; gap: 10px;
 }
 .topbar {
@@ -111,19 +111,15 @@ button, .btn, summary, select { transition: background-color .14s, color .14s, b
   min-height: clamp(226px, 30vh, 282px); padding: 32px 16px; text-align: center;
 }
 .import-target h1 { font-size: clamp(24px, 2.3vw, 30px); }
-.import-target progress { width: min(100%, 300px); height: 6px; margin-top: 12px; accent-color: var(--accent); }
+html:not([data-desktop-drop]) .drop-title, html[data-desktop-drop] .picker-title { display: none; }
 .import-target p { color: var(--dim); margin-top: 8px; max-width: min(100%, 360px); text-wrap: balance; }
 .signal {
   position: absolute; width: max(0px, calc(50% - 196px)); height: 98%; top: 1%; left: 0;
   color: var(--signal); pointer-events: none;
 }
 .signal.right { left: auto; right: 0; transform: scaleX(-1); }
-.import-actions { flex-wrap: wrap; justify-content: center; margin: 22px 0 14px; gap: 8px; }
-.import-actions .btn { min-height: 40px; }
-.import-actions .square { width: 40px; }
-.import-actions .primary { padding-inline: 20px; }
+.import-target .primary { margin: 22px 0 14px; min-height: 40px; padding-inline: 20px; }
 .formats { font-size: 12px; color: var(--faint); }
-.import-options { border-top: 1px solid var(--line); padding: var(--pad) 12%; }
 .library-head { margin-bottom: 16px; gap: 8px; }
 .library-head h2 { margin-right: auto; font-size: 21px; letter-spacing: -.03em; }
 .count { font-size: 15px; color: var(--faint); font-weight: 450; margin-left: 4px; }
@@ -177,6 +173,8 @@ button, .btn, summary, select { transition: background-color .14s, color .14s, b
 .project-tab[aria-pressed="true"] svg { color: var(--accent); }
 .job-banner { background: var(--panel); padding: 12px 16px; border-radius: var(--radius); }
 .job-banner svg { color: var(--accent); }
+.job-controls { margin-left: auto; font-variant-numeric: tabular-nums; }
+.job-controls .mono { text-align: right; min-width: 4ch; }
 .progress-line { height: 4px; margin-top: 10px; background: var(--edge); }
 .progress-fill { height: 100%; background: var(--accent); }
 .review-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(350px, 30vw, 398px); gap: var(--gap); }
@@ -234,9 +232,8 @@ select.speed { width: auto; font-size: var(--small); border: none; padding: 0 3p
 
 /* Export inspector */
 .review-side .card { padding: 16px 18px; }
-.render-options { display: grid; grid-template-columns: minmax(0, 1fr) 32%; gap: 14px 10px; margin: 16px 0 8px; }
+.render-options { display: grid; gap: 10px; margin: 16px 0 8px; }
 .render-options select { font-size: var(--small); }
-.render-options .primary, .cleanup { grid-column: 1 / -1; }
 .render-options .primary { margin-top: 6px; min-height: 40px; }
 .export > .hint { text-align: center; }
 .preflight-list { margin-top: 10px; }
@@ -326,7 +323,6 @@ select.speed { width: auto; font-size: var(--small); border: none; padding: 0 3p
   .project-row.columns { display: none; }
   .clip-title { grid-column: 1 / -1; gap: 10px; }
   .form-grid.two, .form-grid.three, .render-side { grid-template-columns: minmax(0, 1fr); }
-  .import-options { padding: 14px; }
   .project-header-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .project-title { font-size: 18px; flex: 1; }
   .project-meta { width: 100%; }
@@ -347,6 +343,9 @@ select.speed { width: auto; font-size: var(--small); border: none; padding: 0 3p
   .card-head { flex-wrap: wrap; }
 }
 @media (max-width: 445px) {
+  .job-controls { gap: 6px; font-size: var(--small); }
+  .job-controls .btn { padding-inline: 8px; }
+  .job-eta span { display: none; }
   .player-clock { order: -1; width: 100%; text-align: center; }
   .timeline-key .hint { font-size: 12px; }
   .formats { max-width: 220px; text-wrap: balance; }

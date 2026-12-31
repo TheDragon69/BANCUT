@@ -35,23 +35,20 @@ export default function TranscriptPanel({ project, refreshKey, onUpload, onSeek 
   return (
     <div className="transcript-panel">
       <div className="transcript-summary">
-        <div>
+        {project.status !== 'analyzing' && <div>
           <span className="pill subtle">{t('transcript.source', { value: transcript?.source ?? project.transcript_filename ?? t('transcript.none') })}</span>
           {transcript?.engine && <span className="pill subtle">{t('transcript.engine', { value: transcript.engine })}</span>}
           {transcript?.model && <span className="pill subtle">{t('transcript.model', { value: transcript.model })}</span>}
           {transcript?.source === 'asr' && analysis.transcript_cached === true && (
             <span className="pill subtle">{t('transcript.cached')}</span>
           )}
-          {transcript?.devices?.map((device) => (
-            <span key={device} className="pill subtle">{device === 'cuda' ? 'GPU (CUDA)' : 'CPU'}</span>
-          ))}
           {transcript?.language && <span className="pill subtle">{t('transcript.lang', { value: transcript.language })}</span>}
           <span className="pill subtle">{t('transcript.cues', { count: Number(analysis.cue_count ?? 0) })}</span>
           <span className="pill subtle">{t('transcript.words', { count: transcript?.word_count ?? 0 })}</span>
           {typeof analysis.total_ms === 'number' && (
             <span className="pill subtle">{t('transcript.analysisTime', { ms: Math.round(Number(analysis.total_ms)) })}</span>
           )}
-        </div>
+        </div>}
         <div className="input-row">
           <label className="file-picker">
             <span className="btn small">{t('common.chooseFile')}</span>
@@ -68,7 +65,8 @@ export default function TranscriptPanel({ project, refreshKey, onUpload, onSeek 
         </p>
       </div>
 
-      <CueList key={project.updated_at + refreshKey} projectId={project.id} onSeek={onSeek} onPage={setTranscript} />
+      {project.status !== 'analyzing' &&
+        <CueList key={project.updated_at + refreshKey} projectId={project.id} onSeek={onSeek} onPage={setTranscript} />}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-"""Native Save As dialog and safe publication of a local studio export."""
+"""Native video dialogs and safe publication of a local studio export."""
 
 from __future__ import annotations
 
@@ -24,15 +24,23 @@ def choose_video(title: str, extension: str, language: str) -> Path | None:
 
 
 def choose_source(language: str) -> Path | None:
+    # The Tk subprocess runs this file as a standalone script. Pass it the
+    # same extensions that the service accepts for imports and relinks.
+    from .config import ALLOWED_VIDEO_EXT
+
+    patterns = [f"*{ext}" for ext in sorted(ALLOWED_VIDEO_EXT)]
+    if sys.platform == "linux":
+        # Tk uses case-sensitive globbing on Linux.
+        patterns = [re.sub("[a-z]", lambda m: f"[{m[0]}{m[0].upper()}]", p) for p in patterns]
     result = subprocess.run(
-        [sys.executable, str(Path(__file__).resolve()), "", "", language],
+        [sys.executable, str(Path(__file__).resolve()), "", "", language, *patterns],
         capture_output=True, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     selected = json.loads(result.stdout)
     return Path(selected) if selected else None
 
 
-def _dialog(name: str, extension: str, language: str) -> str:
+def _dialog(name: str, extension: str, language: str, *source_patterns: str) -> str:
     import tkinter as tk
     from tkinter import filedialog
 
@@ -42,7 +50,8 @@ def _dialog(name: str, extension: str, language: str) -> str:
         root.attributes("-topmost", True)
         if not extension:
             return filedialog.askopenfilename(
-                parent=root, title="BANCUT — Выберите оригинал" if language == "ru" else "BANCUT — Choose original",
+                parent=root, title="BANCUT — Выберите видео" if language == "ru" else "BANCUT — Choose video",
+                filetypes=[("Видеофайлы" if language == "ru" else "Video files", source_patterns)],
             )
         return filedialog.asksaveasfilename(
             parent=root,

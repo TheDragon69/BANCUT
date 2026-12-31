@@ -834,19 +834,31 @@ def get_preview(project_id: str):
     return FileResponse(path, media_type="video/mp4")
 
 
-def _pick(request, language):
+def _pick(request, language, drop_id=None):
     local = {"localhost", "127.0.0.1", "::1"}
     origin = request.headers.get("origin")
     if (not request.client or request.client.host not in local or request.url.hostname not in local
             or (origin and origin != f"{request.url.scheme}://{request.url.netloc}")):
         raise HTTPException(403, "Use the local studio to choose a source.")
     try:
-        selected = destination.choose_source(language)
+        if drop_id is None:
+            selected = destination.choose_source(language)
+        else:
+            folder = getattr(request.app.state, "drop_dir", None)
+            if not folder or not re.fullmatch(r"[a-f0-9]{32}", drop_id):
+                raise HTTPException(422, "Use Import video to choose the original.")
+            ticket = Path(folder) / drop_id
+            try:
+                selected = Path(ticket.read_text(encoding="utf-8"))
+                ticket.unlink()
+            except FileNotFoundError as exc:
+                raise HTTPException(422, "Use Import video to choose the original.") from exc
         if selected is None:
             return None
         path = selected.resolve(strict=True)
-        if (not path.is_file() or path.suffix.lower() not in config.ALLOWED_VIDEO_EXT or
-                path.is_relative_to(config.DATA_DIR) or path.name.startswith(".bancut-")):
+        if not path.is_file() or path.suffix.lower() not in config.ALLOWED_VIDEO_EXT:
+            raise HTTPException(422, "Choose a supported video file.")
+        if path.is_relative_to(config.DATA_DIR) or path.name.startswith(".bancut-"):
             raise HTTPException(422, "Choose a video outside BANCUT storage.")
         return path
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
@@ -855,8 +867,8 @@ def _pick(request, language):
 
 @app.post("/api/projects/link", status_code=201)
 def link_source(request: Request, title: str = "", language_hint: Literal["en", "ru", "auto"] = "auto",
-                ui_language: Literal["en", "ru"] = "en"):
-    path = _pick(request, ui_language)
+                ui_language: Literal["en", "ru"] = "en", drop_id: str | None = None):
+    path = _pick(request, ui_language, drop_id)
     if not path:
         return Response(status_code=204)
     try:
