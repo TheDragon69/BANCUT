@@ -180,6 +180,8 @@ BANCUT.bat         Windows entry point
 
 ## Verification
 
+**v0.2.0 release checks.** The production web build, 123 tests and the three-variant offline smoke test passed. The smoke test reported QC warnings for placeholder speech, fit, back-ASR and loudness. [GitHub Actions](https://github.com/TheDragon69/BANCUT/actions/runs/52888490129) passed Windows x64 installer setup and Linux DEB and archive setup. The five published assets matched the build outputs by SHA-256.
+
 Run the following from the source checkout after following the [setup guide](README.md). The last two commands run inside `web/`.
 
 ```sh
