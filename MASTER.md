@@ -4,7 +4,7 @@
 
 **Reviewed 2026-12-31** for v0.3.0. The v0.2.0 baseline includes the redesigned studio, faster subtitle import, CUDA transcription and optional NVENC export. This is the single record of product decisions, implementation status, engineering reference, measurements, roadmap and change history.
 
-[Current scope](#current-scope) · [Pipeline](#pipeline) · [Render contract](#render-contract) · [Configuration](#configuration) · [API](#api-overview) · [Source map](#project-layout) · [Verification](#verification) · [Roadmap](#roadmap) · [History](#change-history)
+[Current scope](#current-scope) · [Publishing](#publishing-a-github-release) · [Pipeline](#pipeline) · [Render contract](#render-contract) · [Configuration](#configuration) · [API](#api-overview) · [Source map](#project-layout) · [Verification](#verification) · [Roadmap](#roadmap) · [History](#change-history)
 
 ## Current scope
 
@@ -23,7 +23,7 @@ BANCUT is a local video editor. Version 0.3.0 opens a desktop window. Published 
 
 Windows x64 uses [BANCUT.exe](BANCUT.exe), a console-free WinForms launcher built from [Launcher.cs](packaging/Launcher.cs) with [build-windows.ps1](scripts/build-windows.ps1). Keep the executable in the writable application folder. It shows setup progress, runs the existing PowerShell dependency checks in the background and records diagnostics in `.bancut/desktop.log`. The ZIP includes the executable and the installer points Start at it. WebView2 Runtime is required. The executable is unsigned and first setup still requires internet.
 
-The Linux DEB adds a BANCUT application menu entry. The x64 ZIP and tar.gz builds each contain only the executable `BANCUT`. A native ELF entry point runs an embedded Python zipapp with the system interpreter. It displays setup progress, extracts bundled files to a private temporary directory and removes them on normal exit. System packages are still required. The [source commands](README.md#run-from-source) install GTK, WebKitGTK 4.1 and GStreamer dependencies. A separate environment based on system Python exposes the distribution's GTK bindings while the API keeps its managed Python 3.12 environment. The Linux window runs as a child process.
+Linux x64 and ARM64 each have a shared application directory for ZIP, tar.gz and DEB. Keep the extensionless [ELF launcher](packaging/linux.c) named `BANCUT` beside `app/`, `web/dist/`, `scripts/`, `requirements.txt` and the guides. It resolves its own directory, starts `scripts/linux_window.py` with system Python, shows setup progress and invokes `scripts/start-linux.sh` internally. The DEB installs the same tree under `/opt/BANCUT`, links `/usr/bin/bancut` to the executable and registers a [desktop entry](packaging/bancut.desktop). The archives need system dependencies installed separately. Native binaries require architecture-specific DEBs. See the [desktop entry specification](https://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html) and [Debian architecture fields](https://www.debian.org/doc/debian-policy/ch-controlfields.html#architecture). The [source commands](README.md#run-from-source) install GTK, WebKitGTK 4.1 and GStreamer dependencies. A separate environment based on system Python exposes the distribution's GTK bindings while the API keeps its managed Python 3.12 environment. The Linux window runs as a child process.
 
 Both use pywebview with downloads enabled, loading the bundled React studio after Uvicorn starts on a free loopback port from 8000 through 8009. One desktop process locks each data directory. Close older browser servers manually before switching. Window closure stops the API and waits for submitted jobs before releasing the lock. Wait for transfers and jobs before closing. Desktop preferences live under the data directory in `desktop/` and can vary by port. Existing projects and cache paths are unchanged. The local API still has no authentication.
 
@@ -35,7 +35,122 @@ The [v0.2.0 tag](https://github.com/TheDragon69/BANCUT/tree/v0.2.0) includes the
 - Linux installs the DEB under `/opt/BANCUT` with a `bancut` command. The portable launcher needs no separate installer. Data defaults to `$XDG_DATA_HOME/bancut/data` or `~/.local/share/bancut/data`.
 - Linux launchers require FFmpeg and ffprobe and use a per-user Python environment.
 
-For a new release, check the app and UI versions, rebuild the tracked UI if needed, and bring the packaging changes forward to the new source revision. Update the tag trigger, installer metadata, paths and filenames. Verify the archive contents, installation and startup on each target, compare asset checksums, and update the release links in both guides after publication. The packaging workflow builds artifacts when the release tag is pushed. It does not publish releases automatically.
+## Publishing a GitHub release
+
+### Permanent language and encoding rules
+
+Every commit, including a merge, revert, hotfix or documentation change, must have Russian and English on the same first line. Separate the translations with ` / `. Translate any body as well. Use UTF-8 without a BOM. Never pipe a localized message through a shell with an unknown code page. In PowerShell, save text using `[IO.File]::WriteAllText($path, $text, [Text.UTF8Encoding]::new($false))`. Use a UTF-8 editor or a file for release notes. Read the stored text back from GitHub after each push and after publication.
+
+Каждый коммит должен содержать русский и английский текст в первой строке. Если есть описание, переведите его на оба языка. Сохраняйте сообщения, название и описание релиза в UTF-8 без BOM. После отправки проверьте текст на GitHub.
+
+### 1. Prepare the version
+
+Use a clean checkout, Git, GitHub CLI with repository and Actions access, Python 3.12 with the project dependencies, FFmpeg and supported Node.js. Examples below use Bash in the repository root. Set `version` to the intended new version. Run commands in order and stop on any error or unexpected output. Keep the existing repository visibility.
+
+```bash
+repo=TheDragon69/BANCUT
+version=0.3.1  # example only
+tag="v$version"
+work=$(mktemp -d)
+gh auth status
+git remote -v
+git fetch origin --tags
+git switch main
+git pull --ff-only origin main
+git status --short
+git tag --list "$tag"
+gh release list --repo "$repo" --limit 30
+```
+
+Check for an existing tag, draft or release before creating a new one. Preserve published tags. Update all version locations together.
+
+- Set `app/__init__.py`, `web/package.json` and the two project version fields in `web/package-lock.json`. From `web/`, `npm version "$version" --no-git-tag-version` updates the npm files.
+- Update `AppVersion` and `OutputBaseFilename` in `packaging/setup.iss`. In `.github/workflows/packages.yml` update the tag trigger, Windows ZIP filename and installed version assertion. [Linux packaging](packaging/build-linux.sh) reads the Python version. Start Debian revisions at `-1` for each upstream version and increment for subsequent Debian packaging changes.
+- Update this handbook, both guides, the download table, commands, migration notes and limitations. Prepare bilingual release notes in `$work/notes.md`, Russian first and English second. Include changes, installation, first-run downloads, upgrade steps, checks and known limits. Keep draft URLs out of public announcements until the release is live.
+
+### 2. Check, commit and build
+
+```bash
+(cd web && npm ci && npm run build)
+python -m pytest -q
+python scripts/smoke.py
+bash -n scripts/start-linux.sh
+bash -n packaging/build-linux.sh
+git diff --check
+git status --short
+```
+
+On Windows rebuild the tracked `BANCUT.exe` with `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1` if its source or icon changed. Review and stage only release files with `git add`, including new and removed files under `web/dist`. Exclude credentials, local environments, media, model caches, data and build output. Check both guides against actual CLI commands, anchors and expected package names.
+
+```bash
+git diff --cached --stat
+git diff --cached --check
+printf 'Выпуск BANCUT %s / Release BANCUT %s\n' "$version" "$version" > "$work/commit.txt"
+git commit -F "$work/commit.txt"
+sha=$(git rev-parse HEAD)
+git push origin main
+gh api "repos/$repo/commits/$sha" --jq .commit.message
+gh workflow run packages.yml --repo "$repo" --ref main
+gh run list --repo "$repo" --workflow packages.yml --commit "$sha" --event workflow_dispatch
+```
+
+Set `run` to the displayed run ID for this commit. Check both platforms. Fix failures in a bilingual commit and repeat from verification. The workflow builds artifacts only. Pushing the configured version tag also starts a build. Use one verified run for all uploaded files.
+
+```bash
+gh run watch "$run" --repo "$repo" --exit-status
+test "$(gh run view "$run" --repo "$repo" --json headSha --jq .headSha)" = "$sha"
+gh run download "$run" --repo "$repo" --dir "$work/artifacts"
+mkdir "$work/files"
+find "$work/artifacts" -type f -exec cp {} "$work/files/" \;
+(cd "$work/files" && sha256sum * > "$work/SHA256SUMS")
+cat "$work/SHA256SUMS"
+```
+
+Expect eight files under the current scheme. Windows has `BANCUT-V-Windows-x64-Setup.exe` and `BANCUT-V-Windows-x64.zip`. Linux has `BANCUT-V-Linux` and `BANCUT-V-Linux-arm64` with both `.zip` and `.tar.gz` extensions, plus `bancut_V-1_amd64.deb` and `bancut_V-1_arm64.deb`. Substitute the version for V. Inspect the Windows ZIP for the GUI launcher, scripts, backend and compiled UI. Check CI for installer launch and shutdown, desktop entry validation, architecture, executable permissions and byte comparisons of each extracted Linux tree against its DEB. Test imports and exports on target hardware when relevant. Report untested hardware and QC warnings explicitly.
+
+### 3. Tag, upload and verify
+
+Confirm the candidate still matches `origin/main` and that the version is unused. Use a bilingual tag message and release title. The following commands use GitHub CLI [release creation](https://cli.github.com/manual/gh_release_create) and [release editing](https://cli.github.com/manual/gh_release_edit).
+
+```bash
+git fetch origin
+test "$(git rev-parse origin/main)" = "$sha"
+git tag -a "$tag" "$sha" -F "$work/commit.txt"
+git push origin "refs/tags/$tag"
+title="BANCUT $version — Настольное приложение / Desktop app"
+gh release create "$tag" "$work/files/"* --repo "$repo" --verify-tag --draft --title "$title" --notes-file "$work/notes.md"
+rid=$(gh api "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\" and .draft) | .id")
+test -n "$rid"
+gh api "repos/$repo/releases/$rid" --jq '{name,body,draft,assets: [.assets[].name]}'
+```
+
+Inspect the draft in GitHub. Verify the two languages and compare all asset names and SHA-256 values with the local manifest. The following function uses GitHub's release API. If a digest is missing, download the asset to a separate directory and hash it before continuing.
+
+```bash
+verify_assets() {
+  gh api "repos/$repo/releases/$rid" --jq '.assets[] | [.digest, .name] | @tsv' > "$work/remote.tsv" || return 1
+  sed -e 's/^sha256://' -e 's/\t/  /' "$work/remote.tsv" | LC_ALL=C sort > "$work/remote.txt"
+  LC_ALL=C sort "$work/SHA256SUMS" > "$work/local.txt"
+  diff -u "$work/local.txt" "$work/remote.txt"
+}
+verify_assets
+```
+
+Publish only after the comparison passes and the draft text is correct.
+
+```bash
+gh release edit "$tag" --repo "$repo" --draft=false --latest
+verify_assets
+gh release view "$tag" --repo "$repo" --json name,body,url,isDraft,isPrerelease
+gh api "repos/$repo/releases/latest" --jq .tag_name
+gh api "repos/$repo/releases/$rid" --jq '.assets[].browser_download_url'
+```
+
+Compare every download URL with both guides. Confirm the tag points to the tested commit. Record the run link, actual checks, limitations, migration requirements and publication date here. Commit any documentation follow-up in both languages and verify it on GitHub.
+
+### Corrections to published releases
+
+Fix text in place with `gh release edit "$tag" --repo "$repo" --title "$title" --notes-file "$work/notes.md"` and verify the result. Prefer a new patch release for program changes. For an explicitly requested package correction on a mutable release, preserve copies of affected originals, upload replacements under temporary names, verify digests, rename the originals for rollback and switch the replacements to their final names. Confirm every URL, digest and unmodified asset before retiring superseded uploads. Document the exact packaging commit and run in the notes. Never move a published tag or rewrite shared history to change a message. For immutable releases issue a new version.
 
 ## Pipeline
 
@@ -272,6 +387,7 @@ For each program update, revise the affected sections above and both GitHub guid
 
 | Date | Revision | Change and verification |
 |---|---|---|
+| 2026-12-31 | v0.3.0 Linux packaging revision 1 | Supersedes both earlier archive layouts. One launcher plus the application tree for ZIP, tar.gz and DEB on amd64 and arm64. Extract into a fresh directory or upgrade via APT. No data migration. Repaired the release text on GitHub and recorded the UTF-8 bilingual commit rule. Local checks cover shell syntax, workflow parsing and desktop tests. Native ARM64 and graphical file managers remain unverified. |
 | 2026-12-31 | Linux archive correction for v0.3.0 | Replaced the two-script archive layout with one Linux x64 executable in each archive. Existing data directories remain valid. No migration. Use the DEB for ARM64. Local shell syntax and workflow checks passed. Published both replacement archives from `15761dc` after [Ubuntu checks](https://github.com/TheDragon69/BANCUT/actions/runs/52894735142) verified single-file contents, permissions, identical executables, first launch and repeat startup under Xvfb with the import control loaded. Verified both SHA-256 digests on GitHub. Windows, DEB and the original tag remain unchanged. Graphical file manager behavior varies. |
 | 2026-12-31 | Desktop launch (v0.3.0) | Replaced the batch entry point with a Windows GUI executable, added WebView2 and GTK windows, desktop shortcuts, library locking, shutdown and package UI checks. Stop the old service first. No project or cache migration. Windows UI inspection, automated EXE launch and shutdown from source and a fresh ZIP, 131 tests, production web build, local guide links, release filename comparison, Linux shell syntax and three-variant offline smoke passed. QC warned about test voices, fit, back-ASR and loudness. Published five packages after Windows and Linux desktop checks. Installer upgrades and interactive export in the embedded player remain unverified. |
 | 2026-12-31 | Library cleanup and release preparation | Removed top navigation and added confirmed deletion per row. Clear Cache deletes all projects and caches together, superseding source-only cleanup. Analysis and synthesis track cache ownership. No manual migration or automatic deletion. Restart the source server and refresh the browser. Version 0.2.1 includes these changes. All 129 tests and the web build passed, covering rendered files, shared cache, legacy cleanup and locked-file retry. Isolated Chrome checks covered EN/RU at 1280, 375 and 320 px, cancellation, single deletion and resetting a filtered list followed by reload. Locked files can leave partial cleanup. Linux and multiple server processes were not tested. |

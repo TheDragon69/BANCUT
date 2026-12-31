@@ -1,12 +1,10 @@
-"""Entry point inside the Linux executable. Only the system Python runs this."""
+"""Entry point for the Linux desktop folder. Only the system Python runs this."""
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
-import zipfile
 
 
 def main():
@@ -50,21 +48,19 @@ def main():
     def run():
         try:
             gi.require_version("WebKit2", "4.1")
-            with tempfile.TemporaryDirectory(prefix="bancut-") as folder:
-                with zipfile.ZipFile(sys.argv[0]) as bundle:
-                    bundle.extractall(folder)
-                env = os.environ.copy()
-                env.pop("BANCUT_NO_BROWSER", None)
-                with subprocess.Popen(["/bin/bash", "BANCUT.command"], cwd=folder, env=env,
-                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as child:
-                    tail = b""
-                    for line in child.stdout:
-                        sys.stderr.buffer.write(line)
-                        tail = (tail + line)[-1000:]
-                        if line.strip() == b"BANCUT_READY":
-                            GLib.idle_add(splash.hide)
-                    if child.wait():
-                        raise RuntimeError(tail.decode(errors="replace"))
+            folder = Path(__file__).resolve().parent.parent
+            env = os.environ.copy()
+            env.pop("BANCUT_NO_BROWSER", None)
+            with subprocess.Popen(["/bin/bash", "scripts/start-linux.sh"], cwd=folder, env=env,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as child:
+                tail = b""
+                for line in child.stdout:
+                    sys.stderr.buffer.write(line)
+                    tail = (tail + line)[-1000:]
+                    if line.strip() == b"BANCUT_READY":
+                        GLib.idle_add(splash.hide)
+                if child.wait():
+                    raise RuntimeError(tail.decode(errors="replace"))
         except Exception as exc:
             print(exc, file=sys.stderr)
             GLib.idle_add(finish, f"{exc}\n\nFor system dependencies, install the BANCUT DEB package.")

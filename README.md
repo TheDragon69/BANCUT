@@ -15,7 +15,8 @@ You get one video and separate SRT and WebVTT subtitles. By default, FFmpeg copi
 | System | Installer | Archive |
 |---|---|---|
 | Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Windows-x64.zip) |
-| Linux | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/bancut_0.3.0_all.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Linux.zip) |
+| Linux x64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/bancut_0.3.0-1_amd64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Linux.zip) |
+| Linux ARM64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/bancut_0.3.0-1_arm64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Linux-arm64.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Linux-arm64.zip) |
 
 **First launch requires internet access.** The launcher sets up Python and its dependencies. The first transcription downloads the speech model. The Windows installer is unsigned. Your operating system may warn you or block installation.
 
@@ -25,14 +26,15 @@ Run the EXE and open **BANCUT** from Start. For the ZIP, extract the full folder
 
 ### Linux
 
-On Ubuntu 24.04 or a compatible system, open a terminal in the folder containing the DEB and run the following commands.
+**ZIP and tar.gz** contain the complete `BANCUT/` folder. Choose x64 (amd64) or ARM64 (aarch64). Install the [Linux system dependencies](#run-from-source), including FFmpeg and WebKitGTK. Extract the whole folder to a new location. Open it and double-click **BANCUT**, the executable without an extension. Keep `app/`, `scripts/`, `web/` and `requirements.txt` beside it. If needed, allow execution in file properties or run `chmod +x BANCUT` and `./BANCUT` inside the folder.
+
+**DEB** installs the same folder under `/opt/BANCUT`, resolves dependencies through APT and adds a menu entry. On Ubuntu 24.04, run the following in the download directory, then open BANCUT from the applications menu or run `bancut`.
 
 ```sh
-sudo apt install ./bancut_0.3.0_all.deb
-bancut
+sudo apt install "./bancut_0.3.0-1_$(dpkg --print-architecture).deb"
 ```
 
-**Linux x64 ZIP and tar.gz.** If your archive contains two scripts, download the [updated build](https://github.com/TheDragon69/BANCUT/actions/runs/52894735142) using the release links above. Extract the archive and double-click its only file, `BANCUT`. If extraction removed execute permission, enable it in file properties or run `chmod +x BANCUT`. The app needs the [Linux dependencies](#run-from-source), including FFmpeg and WebKitGTK. Use the DEB to install system dependencies automatically or for ARM64. Allow time for setup on first launch.
+The desktop launch check runs on x64. ARM64 packages are cross-compiled and checked for matching contents. Native ARM64 startup remains untested.
 
 ### Start and stop the studio
 
@@ -88,7 +90,7 @@ Uploads now compute the cache key while saving. Identical imports can share reco
 
 ```sh
 sudo apt install bash curl unzip ca-certificates libgomp1 libx11-6 ffmpeg python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
-bash packaging/BANCUT.command
+bash scripts/start-linux.sh
 ```
 
 Close the window to stop the local service. Wait for imports and exports to finish first. Stop any previous server before opening the same library. Projects and caches need no conversion. Desktop language preferences are separate from the browser. Playback depends on the system codecs.

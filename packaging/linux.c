@@ -1,7 +1,7 @@
-/* The executable doubles as a Python zipapp. Resolve it even when launched
-   through a symlink or from a file manager with a different working directory. */
+/* Resolve the application directory even through /usr/bin/bancut. */
 #include <limits.h>
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 
 int main(void) {
@@ -12,7 +12,14 @@ int main(void) {
         return 1;
     }
     path[n] = '\0';
-    execl("/usr/bin/python3", "python3", "-I", path, (char *)NULL);
+    char *slash = strrchr(path, '/');
+    if (!slash) return 1;
+    *slash = '\0';
+    if (chdir(path) != 0) {
+        perror("Cannot open BANCUT directory");
+        return 1;
+    }
+    execl("/usr/bin/python3", "python3", "-I", "scripts/linux_window.py", (char *)NULL);
     perror("Cannot start /usr/bin/python3");
     return 1;
 }

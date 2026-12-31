@@ -15,7 +15,8 @@ BANCUT помогает убрать ненормативную лексику �
 | Система | Установщик | Архив |
 |---|---|---|
 | Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Windows-x64.zip) |
-| Linux | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/bancut_0.3.0_all.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Linux.zip) |
+| Linux x64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/bancut_0.3.0-1_amd64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Linux.zip) |
+| Linux ARM64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/bancut_0.3.0-1_arm64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Linux-arm64.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Linux-arm64.zip) |
 
 **При первом запуске нужен интернет.** Программа установит Python и необходимые библиотеки. При первом распознавании речи загрузится модель. Установщик Windows не имеет цифровой подписи. Система может показать предупреждение или заблокировать установку.
 
@@ -25,14 +26,15 @@ BANCUT помогает убрать ненормативную лексику �
 
 ### Linux
 
-В Ubuntu 24.04 или совместимой системе откройте терминал в папке со скачанным DEB и выполните команды.
+**ZIP и tar.gz** содержат полную папку `BANCUT/`. Выберите x64 (amd64) или ARM64 (aarch64). Установите [системные зависимости Linux](#запуск-из-исходного-кода), включая FFmpeg и WebKitGTK. Распакуйте всю папку в новое место. Откройте её и дважды щёлкните **BANCUT** — исполняемый файл без расширения. Оставьте рядом с ним `app/`, `scripts/`, `web/` и `requirements.txt`. При необходимости разрешите запуск в свойствах файла или выполните `chmod +x BANCUT` и `./BANCUT` внутри папки.
+
+**DEB** устанавливает ту же папку в `/opt/BANCUT`, подключает зависимости через APT и добавляет пункт в меню приложений. В Ubuntu 24.04 выполните команду в каталоге загрузки и откройте BANCUT из меню или командой `bancut`.
 
 ```sh
-sudo apt install ./bancut_0.3.0_all.deb
-bancut
+sudo apt install "./bancut_0.3.0-1_$(dpkg --print-architecture).deb"
 ```
 
-**Linux x64, ZIP и tar.gz.** Если в архиве два скрипта, скачайте обновлённый архив по ссылке выше. Распакуйте архив и дважды щёлкните единственный файл `BANCUT`. Если файловый менеджер сбросил право на запуск, разрешите выполнение в свойствах файла или выполните `chmod +x BANCUT`. Для запуска нужны системные [зависимости Linux](#запуск-из-исходного-кода), включая FFmpeg и WebKitGTK. Для их автоматической установки или для ARM64 используйте DEB. При первом запуске дождитесь окончания настройки.
+Запуск окна проверяется на x64. Для ARM64 используется кросс-компиляция с проверкой содержимого пакетов. Запуск на устройстве ARM64 пока не проверен.
 
 ### Запуск и остановка студии
 
@@ -88,7 +90,7 @@ bancut
 
 ```sh
 sudo apt install bash curl unzip ca-certificates libgomp1 libx11-6 ffmpeg python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
-bash packaging/BANCUT.command
+bash scripts/start-linux.sh
 ```
 
 Чтобы остановить локальную службу, закройте окно. Сначала дождитесь окончания импорта и экспорта. Перед открытием той же библиотеки остановите предыдущий сервер. Проекты и кэш не требуют преобразования. Язык окна хранится отдельно от настроек браузера. Воспроизведение зависит от системных кодеков.

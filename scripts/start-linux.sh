@@ -1,7 +1,6 @@
 #!/bin/bash
 set -eu
-cd "$(dirname "$0")"
-if [ ! -f requirements.txt ] && [ -f ../scripts/launch.py ]; then cd ..; fi
+cd "$(dirname "$0")/.."
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 base="${XDG_DATA_HOME:-$HOME/.local/share}/bancut"
 if [ "$(uname)" = Darwin ]; then base="$HOME/Library/Application Support/BANCUT"; fi

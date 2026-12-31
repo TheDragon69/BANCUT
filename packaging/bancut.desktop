@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=BANCUT
+Comment=Clean speech in video
+Comment[ru]=Удаление ненормативной лексики из видео
+Exec=/usr/bin/bancut
+Icon=/opt/BANCUT/scripts/bancut.ico
+Terminal=false
+Categories=AudioVideo;Video;
