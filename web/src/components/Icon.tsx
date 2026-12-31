@@ -1,6 +1,6 @@
 const paths = {
   projects: 'M3 19V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1ZM3 10h18',
-  voices: 'M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4',
+  waveform: 'M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4',
   upload: 'M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5',
   export: 'M13 4h7v7m0-7L10 14m0-9H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5',
   download: 'M12 3v13m-5-5 5 5 5-5M4 17v3h16v-3',

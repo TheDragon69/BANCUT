@@ -12,9 +12,7 @@ def test_detect_english_lexicon_hits():
     assert [h["text"] for h in hits] == ["fucking", "asshole"]
     assert all(h["language"] == "en" for h in hits)
     assert hits[0]["severity"] == 3
-    assert hits[0]["suggested_clean"] == "fudge"
     assert "lexicon:'fuck'" in hits[0]["reason"]
-    assert hits[1]["suggested_clean"] == "jerk"
     assert "lexicon:'asshole'" in hits[1]["reason"]
 
 
@@ -23,8 +21,6 @@ def test_detect_russian_lexicon_hits_and_yo_normalisation():
     assert [h["text"] for h in hits] == ["хуйня", "блядь", "мудак"]
     assert all(h["language"] == "ru" for h in hits)
     assert hits[0]["severity"] == 3
-    assert hits[0]["suggested_clean"] == "ерунда"
-    assert hits[2]["suggested_clean"] == "дурак"
 
     hit = profanity.detect_token("Ёбаный")
     assert hit is not None
@@ -100,7 +96,6 @@ def test_detect_words_fields_and_ordering():
     assert det.category == "profanity"
     assert det.source == "asr"
     assert det.cue_id == 0
-    assert det.suggested_clean == "fudge"
     assert det.needs_review is False
     assert det.start == words[2].start
     assert det.end == words[2].end

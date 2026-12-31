@@ -22,7 +22,7 @@ os.environ.setdefault("BANCUT_WORKERS", "2")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import cache, config, db, ffmpeg, jobs, main  # noqa: E402
+from app import config, db, ffmpeg, jobs, main  # noqa: E402
 
 
 @pytest.fixture(scope="session")
@@ -60,7 +60,7 @@ def _isolated_state():
 
     conn = sqlite3.connect(config.DB_PATH)
     try:
-        for table in ("projects", "jobs", "voices", "consents"):
+        for table in ("projects", "jobs"):
             conn.execute(f"DELETE FROM {table}")
         conn.commit()
     finally:
@@ -68,16 +68,12 @@ def _isolated_state():
 
     for folder in (
         config.PROJECTS_DIR,
-        config.TTS_CACHE_DIR,
         config.ASR_CACHE_DIR,
         config.DETECT_CACHE_DIR,
         config.AUDIO_CACHE_DIR,
     ):
         shutil.rmtree(folder, ignore_errors=True)
     config.ensure_dirs()
-    with cache._stats_lock:
-        for key in cache._stats:
-            cache._stats[key] = 0
     with jobs.manager._lock:
         jobs.manager._futures.clear()
     db.init_db()

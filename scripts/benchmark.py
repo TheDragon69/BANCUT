@@ -2,12 +2,12 @@
 """Repeatable local benchmark for BANCUT's warm/cold pipeline timings.
 
 For each run it uploads the same synthetic clip + SRT as a fresh project, runs analysis,
-prepares a dub/bleep/substitute plan and renders the clean and edited variants.
+prepares a gradual mute plan and renders the clean and edited variants.
 Everything runs in-process through the real HTTP API (FastAPI TestClient), so caches
 (content hashes on disk) behave exactly as in the server.
 
     python scripts/benchmark.py --runs 3
-    python scripts/benchmark.py --runs 5 --duration 20 --provider placeholder --json
+    python scripts/benchmark.py --runs 5 --duration 20 --json
     python scripts/benchmark.py --video real_clip.mp4 --runs 3
 
 Cold = first run against an empty data directory; warm = later runs in the same directory.
@@ -107,7 +107,7 @@ def run(args: argparse.Namespace) -> int:
                     "file": (video.name, video_bytes, "video/mp4"),
                     "transcript": ("captions.srt", srt.encode("utf-8"), "text/plain"),
                 },
-                data={"title": f"Benchmark run {run_idx}", "mode": "dub", "language_hint": "en"},
+                data={"title": f"Benchmark run {run_idx}", "mode": "clean", "language_hint": "en"},
             )
             if res.status_code != 201:
                 failures.append(f"run {run_idx}: create failed {res.status_code}: {res.text[:300]}")
@@ -122,24 +122,8 @@ def run(args: argparse.Namespace) -> int:
             project = client.get(f"/api/projects/{pid}").json()
             analysis = project.get("analysis") or {}
 
-            client.patch(
-                f"/api/projects/{pid}",
-                json={
-                    "title": "Benchmark clip",
-                    "tts_provider": args.provider,
-                },
-            ).raise_for_status()
-            project = client.get(f"/api/projects/{pid}").json()
-            s_en, s_two, s_ru = _slot(project, "fucking"), _slot(project, "bitch"), _slot(project, "хуйня")
-            for slot_id, patch in (
-                (s_en["id"], {"action": "dub", "dub_text": "really", "clean_action": "substitute", "clean_text": "fudge"}),
-                (s_two["id"], {"clean_action": "bleep"}),
-                (s_ru["id"], {"clean_action": "substitute", "clean_text": "ерунда"}),
-            ):
-                res = client.patch(f"/api/projects/{pid}/slots/{slot_id}", json=patch)
-                if res.status_code != 200:
-                    failures.append(f"run {run_idx}: slot patch failed {res.status_code}: {res.text[:300]}")
-                    break
+            slot_id = _slot(project, "fucking")["id"]
+            client.patch(f"/api/projects/{pid}/slots/{slot_id}", json={"action": "mute"}).raise_for_status()
             clean_record, clean_ms = _timed_render(client, pid, "clean", args.quality)
             edited_record, edited_ms = _timed_render(client, pid, "edited", args.quality)
             cache = client.get("/api/cache/stats").json()
@@ -149,9 +133,6 @@ def run(args: argparse.Namespace) -> int:
                 checks = {c["id"]: c for c in qc.get("checks", [])}
                 return {
                     "overall": qc.get("overall"),
-                    "first_candidate_fit": (checks.get("first_candidate_fit") or {}).get("value"),
-                    "tts_fits": (checks.get("tts_fits") or {}).get("status"),
-                    "tts_spans": qc.get("metrics", {}).get("tts_spans"),
                     "edited_spans": qc.get("metrics", {}).get("edited_spans"),
                     "qc_render_time_s": qc.get("metrics", {}).get("render_time_s"),
                     "checks": {k: v["status"] for k, v in checks.items()},
@@ -194,10 +175,8 @@ def run(args: argparse.Namespace) -> int:
         return {"p50": _percentile(vals, 50), "p95": _percentile(vals, 95), "min": min(vals), "max": max(vals)}
 
     warm = runs[1:]
-    fit_values = [r["clean_qc"]["first_candidate_fit"] for r in runs if isinstance(r["clean_qc"]["first_candidate_fit"], (int, float))]
     summary = {
         "runs": len(runs),
-        "provider": args.provider,
         "quality": args.quality,
         "summary_all": {
             "analyze_ms": _stats("analyze_ms"),
@@ -212,10 +191,6 @@ def run(args: argparse.Namespace) -> int:
             }
             if warm else None
         ),
-        "clean_first_candidate_fit": {
-            "values": fit_values,
-            "mean": round(sum(fit_values) / len(fit_values), 4) if fit_values else None,
-        },
         "failures": failures,
         "results": runs,
     }
@@ -225,16 +200,11 @@ def run(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(summary, indent=2, ensure_ascii=False))
     else:
-        print(f"BANCUT benchmark · {len(runs)} run(s) · provider={args.provider} · quality={args.quality}")
-        print(f"{'run':>3} {'cold':>5} {'analyze_ms':>11} {'clean_ms':>9} {'edited_ms':>10} {'clean_qc':>9} "
-              f"{'first_fit':>9} {'tts_hits/miss':>13}")
+        print(f"BANCUT benchmark · {len(runs)} run(s) · quality={args.quality}")
+        print("run  cold  analyze_ms  clean_ms  edited_ms  clean_qc")
         for r in runs:
-            fit = r["clean_qc"]["first_candidate_fit"]
-            cache = r["cache"]
             print(f"{r['run']:>3} {str(r['cold']):>5} {r['analyze_ms']:>11.1f} {r['render_clean_ms']:>9.1f} "
-                  f"{r['render_edited_ms']:>10.1f} {str(r['clean_qc']['overall']):>9} "
-                  f"{(f'{fit * 100:.0f}%' if isinstance(fit, (int, float)) else 'n/a'):>9} "
-                  f"{str(cache['tts_hits']) + '/' + str(cache['tts_misses']):>13}")
+                  f"{r['render_edited_ms']:>10.1f} {str(r['clean_qc']['overall']):>9}")
         all_s, warm_s = summary["summary_all"], summary["summary_warm"]
         print("\nall runs:  analyze p50={p50} p95={p95} ms · clean render p50={c50} p95={c95} ms · edited render p50={e50} p95={e95} ms".format(
             p50=all_s["analyze_ms"]["p50"], p95=all_s["analyze_ms"]["p95"],
@@ -247,9 +217,6 @@ def run(args: argparse.Namespace) -> int:
                 c50=warm_s["render_clean_ms"]["p50"], c95=warm_s["render_clean_ms"]["p95"],
                 e50=warm_s["render_edited_ms"]["p50"], e95=warm_s["render_edited_ms"]["p95"],
             ))
-        if fit_values:
-            print(f"clean first-candidate fit rate: mean {summary['clean_first_candidate_fit']['mean'] * 100:.0f}% "
-                  f"(values: {', '.join(f'{v * 100:.0f}%' for v in fit_values)})")
         if args.out:
             print(f"wrote {args.out}")
     if failures:
@@ -263,8 +230,6 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="BANCUT local pipeline benchmark.")
     parser.add_argument("--runs", type=int, default=3, help="Number of projects to process (default: 3)")
     parser.add_argument("--duration", type=float, default=12.0, help="Synthetic clip duration in seconds (default: 12)")
-    parser.add_argument("--provider", choices=["placeholder", "sapi", "auto"], default="placeholder",
-                        help="TTS provider for the plan (default: placeholder).")
     parser.add_argument("--quality", choices=["draft", "final"], default="final", help="Render quality (default: final).")
     parser.add_argument("--video", default=None, help="Benchmark an existing video instead of a synthetic clip.")
     parser.add_argument("--data-dir", default=None, help="Use this data directory (kept after the run).")

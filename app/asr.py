@@ -1,10 +1,11 @@
-"""Local speech recognition for video uploads and render checks."""
+"""Local speech recognition for video uploads."""
 
 from __future__ import annotations
 
 import importlib.util
 import logging
-import re
+import shutil
+import json
 import sys
 import threading
 import wave
@@ -15,8 +16,6 @@ import numpy as np
 from .config import CACHE_DIR, setting
 from .models import Word
 from .transcripts import cues_from_words
-
-_TOKEN_RE = re.compile(r"[A-Za-zА-Яа-яЁё0-9]+(?:['’][A-Za-zА-Яа-яЁё]+)?")
 
 _model_lock = threading.Lock()
 _model = None
@@ -84,7 +83,7 @@ def _load_model(device: str):
 
 
 def _get_model():
-    """Share one model across transcription windows and back-ASR checks."""
+    """Share one model across transcription windows."""
     global _model
     with _model_lock:
         if _model is None:
@@ -147,7 +146,35 @@ def _audio_windows(wav_path: str):
             yield samples, left / rate, start / rate, (start + step) / rate, (total + step - 1) // step
 
 
-def transcribe(wav_path: str, language_hint: str = "auto", progress_cb=None) -> dict:
+class AnalysisStopped(Exception):
+    """Stop only between complete ASR windows."""
+
+
+def atomic_json(path: Path, value: dict) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(value, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _prepare_checkpoint(folder: Path, wav: Path, hint: str) -> None:
+    # The analysis file name includes the source digest and audio-clock version.
+    manifest = {"version": 1, "audio": wav.name, "bytes": wav.stat().st_size,
+                "model": asr_model_name(), "hint": hint, "window": _CHUNK_SECONDS,
+                "context": _CONTEXT_SECONDS}
+    path = folder / "manifest.json"
+    try:
+        if json.loads(path.read_bytes()) == manifest:
+            return
+    except (FileNotFoundError, ValueError):
+        pass
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir()
+    atomic_json(path, manifest)
+
+
+def transcribe(wav_path: str, language_hint: str = "auto", progress_cb=None, *,
+               checkpoint: Path | None = None, check_stop=None) -> dict:
     """Transcribe a 16 kHz mono WAV with word timestamps. Raises RuntimeError when unavailable."""
     model_name = asr_model_name()
     language = None if language_hint in ("auto", "", None) else language_hint
@@ -155,7 +182,28 @@ def transcribe(wav_path: str, language_hint: str = "auto", progress_cb=None) -> 
         words: list[Word] = []
         detected_language = language
         devices = []
+        if checkpoint:
+            _prepare_checkpoint(checkpoint, Path(wav_path), language_hint)
         for index, (samples, offset, start, end, total) in enumerate(_audio_windows(wav_path), 1):
+            if check_stop:
+                check_stop()
+            saved = checkpoint / f"{index}.json" if checkpoint else None
+            if saved and saved.exists():
+                try:
+                    row = json.loads(saved.read_bytes())
+                    restored = [Word.model_validate(w) for w in row["words"]]
+                    device = row["device"]
+                    if device not in ("cpu", "cuda"):
+                        raise ValueError("Invalid checkpoint device")
+                except (KeyError, ValueError, TypeError):
+                    saved.unlink()
+                else:
+                    if device not in devices:
+                        devices.append(device)
+                    words.extend(restored)
+                    detected_language = detected_language or row.get("language")
+                    continue
+
             def report(device):
                 if progress_cb:
                     progress_cb(device, index, total)
@@ -165,6 +213,7 @@ def transcribe(wav_path: str, language_hint: str = "auto", progress_cb=None) -> 
             )
             if device not in devices:
                 devices.append(device)
+            first_word = len(words)
             for seg in segments:
                 for w in (seg.words or []):
                     word = (w.word or "").strip()
@@ -174,6 +223,11 @@ def transcribe(wav_path: str, language_hint: str = "auto", progress_cb=None) -> 
                         detected_language = detected_language or getattr(info, "language", None)
                         words.append(Word(word=word, start=round(first, 3), end=round(last, 3),
                                           speaker=getattr(seg, "speaker", None)))
+            if saved:
+                atomic_json(saved, {"words": [w.model_dump() for w in words[first_word:]],
+                                    "device": device, "language": detected_language})
+            if check_stop:
+                check_stop()
         cues, words = cues_from_words(words)
         return {
             "source": "asr",
@@ -184,44 +238,7 @@ def transcribe(wav_path: str, language_hint: str = "auto", progress_cb=None) -> 
             "cues": [c.model_dump() for c in cues],
             "words": [w.model_dump() for w in words],
         }
+    except AnalysisStopped:
+        raise
     except Exception as exc:
         raise RuntimeError(f"ASR failed: {exc}") from exc
-
-
-def back_transcribe(wav_path: str, language: str | None = None) -> str:
-    """Transcribe a short synthesized span for the back-ASR intelligibility check."""
-    try:
-        from faster_whisper import WhisperModel  # noqa: F401
-    except Exception as exc:  # pragma: no cover - optional dependency
-        raise RuntimeError("ASR backend is not installed.") from exc
-    try:  # pragma: no cover - requires model download
-        segments, _info, _device = _recognize(
-            wav_path,
-            word_timestamps=False,
-            vad_filter=False,
-            beam_size=5,
-            language=language if language in ("ru", "en") else None,
-        )
-        return " ".join((seg.text or "").strip() for seg in segments).strip()
-    except Exception as exc:
-        raise RuntimeError(f"Back-ASR failed: {exc}") from exc
-
-
-def normalize_words(text: str) -> list[str]:
-    return [m.group(0).lower().replace("’", "'").replace("ё", "е") for m in _TOKEN_RE.finditer(text or "")]
-
-
-def word_recall(expected: str, recognized: str) -> float:
-    """Fraction of expected words that the recognizer heard, as a multiset overlap (0..1)."""
-    want = normalize_words(expected)
-    if not want:
-        return 1.0
-    got: dict[str, int] = {}
-    for token in normalize_words(recognized):
-        got[token] = got.get(token, 0) + 1
-    hits = 0
-    for token in want:
-        if got.get(token, 0) > 0:
-            got[token] -= 1
-            hits += 1
-    return round(hits / len(want), 4)

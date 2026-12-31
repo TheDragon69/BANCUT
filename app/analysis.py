@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import shutil
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from weakref import WeakValueDictionary
 
@@ -24,14 +26,32 @@ def _cache_lock(key: str):
         return _locks.setdefault(key, threading.Lock())
 
 
+@contextmanager
+def _wait_for_cache(key: str, check_stop):
+    """Allow a second import to pause while an identical recording is transcribing."""
+    lock = _cache_lock(key)
+    while not lock.acquire(timeout=0.25):
+        check_stop()
+    try:
+        check_stop()
+        yield
+    finally:
+        lock.release()
+
+
 def _project_dir(project_id: str) -> Path:
     return config.PROJECTS_DIR / project_id
+
+
+def audio_path(digest: str) -> Path:
+    key = cache.stable_key({"source": digest, "clock": ffmpeg.CLOCK_VERSION})
+    return config.AUDIO_CACHE_DIR / f"{key[:24]}.wav"
 
 
 def _prepare_waveform(wav: Path, destination: Path) -> None:
     cached = wav.with_suffix(".peaks.json")
     with _cache_lock(cached.name):
-        if cached.exists():
+        if cached.exists() and wav.with_suffix(".peaks.bin").exists():
             data = cached.read_bytes()
         else:
             data = json.dumps(ffmpeg.analysis_waveform(wav)).encode()
@@ -67,6 +87,8 @@ def legacy_cache_files(project: Project) -> set[str]:
     digest = (project.analysis or {}).get("source_hash")
     if digest:
         keys.update({f"audio/{digest[:24]}.wav", f"audio/{digest[:24]}.peaks.json"})
+        wav = audio_path(digest)
+        keys.update(f"audio/{wav.with_suffix(ext).name}" for ext in (".wav", ".peaks.json", ".peaks.bin"))
     transcript_path = folder / "transcript.json"
     if transcript_path.exists():
         try:
@@ -76,7 +98,8 @@ def legacy_cache_files(project: Project) -> set[str]:
             keys.add(f"detect/{detection}.json")
             if digest and source == "asr":
                 key = cache.stable_key({"kind": "asr", "audio": digest, "model": transcript.get("model"),
-                                        "hint": transcript.get("language_hint", project.language_hint), "v": 1})
+                                        "hint": transcript.get("language_hint", project.language_hint),
+                                        "v": transcript.get("clock_version", 1)})
                 keys.add(f"asr/{key}.json")
         except (ValueError, KeyError, TypeError, AttributeError):
             pass
@@ -88,6 +111,7 @@ def _load_or_create_transcript(
     analysis_wav: Path,
     audio_hash: str,
     progress,
+    check_stop,
 ) -> tuple[dict, bool, float]:
     """Return (transcript, from_cache, elapsed_ms)."""
     started = time.time()
@@ -98,12 +122,13 @@ def _load_or_create_transcript(
             if transcript.get("source") != "asr" or (
                 transcript.get("model") == asr.asr_model_name()
                 and transcript.get("language_hint", "auto") == project.language_hint
+                and transcript.get("clock_version") == ffmpeg.CLOCK_VERSION
             ):
                 return transcript, True, (time.time() - started) * 1000
         except Exception:
             pass
     key = cache.stable_key(
-        {"kind": "asr", "audio": audio_hash, "model": asr.asr_model_name(), "hint": project.language_hint, "v": 1}
+        {"kind": "asr", "audio": audio_hash, "model": asr.asr_model_name(), "hint": project.language_hint, "v": ffmpeg.CLOCK_VERSION}
     )
     cached = config.ASR_CACHE_DIR / f"{key}.json"
 
@@ -113,7 +138,7 @@ def _load_or_create_transcript(
         label = "GPU (CUDA)" if device == "cuda" else "CPU"
         progress(0.30 + 0.25 * (index - 1) / total, f"Transcribing audio · {label} · {index}/{total}")
 
-    with _cache_lock(key):
+    with _wait_for_cache(key, check_stop):
         hit = cached.exists()
         if hit:
             data = cached.read_bytes()
@@ -121,18 +146,25 @@ def _load_or_create_transcript(
         else:
             if not asr.asr_available():
                 raise RuntimeError("Speech recognition is missing. Restart BANCUT to install it, then retry analysis.")
-            transcript = asr.transcribe(str(analysis_wav), project.language_hint, progress_cb=report_window)
+            transcript = asr.transcribe(str(analysis_wav), project.language_hint, progress_cb=report_window,
+                                        checkpoint=transcript_path.parent / "checkpoint", check_stop=check_stop)
+            transcript["clock_version"] = ffmpeg.CLOCK_VERSION
             transcript["language_hint"] = project.language_hint
             data = json.dumps(transcript, ensure_ascii=False, separators=(",", ":")).encode()
             tmp = transcript_path.with_suffix(".tmp")
             tmp.write_bytes(data)
             tmp.replace(cached)
-    transcript_path.write_bytes(data)
+    tmp = transcript_path.with_suffix(".tmp")
+    tmp.write_bytes(data)
+    tmp.replace(transcript_path)
+    shutil.rmtree(transcript_path.parent / "checkpoint", ignore_errors=True)
     return transcript, hit, (time.time() - started) * 1000
 
 
-def analyze_project(project_id: str, progress_cb=None) -> dict:
+def analyze_project(project_id: str, progress_cb=None, check_stop=None) -> dict:
     progress = progress_cb or (lambda _p, _m: None)
+    check_stop = check_stop or (lambda **_: None)
+    check_stop()
     timings: dict[str, float] = {}
     t_all = time.time()
     project = db.get_project(project_id)
@@ -147,9 +179,9 @@ def analyze_project(project_id: str, progress_cb=None) -> dict:
     progress(0.08, "Hashing source and preparing analysis audio")
     t0 = time.time()
     audio_hash = (project.analysis or {}).get("source_hash") or cache.file_hash(src)
-    analysis_wav = config.AUDIO_CACHE_DIR / f"{audio_hash[:24]}.wav"
-    cache.track(pdir, analysis_wav, analysis_wav.with_suffix(".peaks.json"))
-    with _cache_lock(audio_hash):
+    analysis_wav = audio_path(audio_hash)
+    cache.track(pdir, analysis_wav, analysis_wav.with_suffix(".peaks.json"), analysis_wav.with_suffix(".peaks.bin"))
+    with _wait_for_cache(audio_hash, check_stop):
         audio_cached = analysis_wav.exists()
         if not audio_cached:
             tmp_wav = pdir / "analysis_16k.tmp.wav"
@@ -159,12 +191,13 @@ def analyze_project(project_id: str, progress_cb=None) -> dict:
 
     # 2–3. Prepare the preview while Whisper runs. Both read the completed WAV.
     waveform_path = pdir / "waveform.json"
+    check_stop()
     progress(0.30, "Resolving transcript" if project.transcript_filename else "Transcribing audio")
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="bancut-waveform") as pool:
-        peaks = None if waveform_path.exists() else pool.submit(_prepare_waveform, analysis_wav, waveform_path)
-        transcript, transcript_cached, transcript_ms = _load_or_create_transcript(project, analysis_wav, audio_hash, progress)
-        if peaks:
-            peaks.result()
+        peaks = pool.submit(_prepare_waveform, analysis_wav, waveform_path)
+        transcript, transcript_cached, transcript_ms = _load_or_create_transcript(project, analysis_wav, audio_hash, progress, check_stop)
+        peaks.result()
+    check_stop()
     timings["transcript_ms"] = round(transcript_ms, 1)
 
     # 4. detection (cached by transcript + lexicon versions)
@@ -196,7 +229,7 @@ def analyze_project(project_id: str, progress_cb=None) -> dict:
     # 5. slot planning with user-decision preservation
     progress(0.80, "Planning edit slots")
     slots = planner.plan_slots(
-        detections, words, cues, existing_slots=project.slots, default_clean_action=project.default_clean_action
+        detections, words, cues, existing_slots=project.slots
     )
 
     languages: dict[str, int] = {}
@@ -209,6 +242,8 @@ def analyze_project(project_id: str, progress_cb=None) -> dict:
     project.status = "review"
     project.analysis = {
         "source_hash": audio_hash,
+        "clock_version": ffmpeg.CLOCK_VERSION,
+        "audio_duration": ffmpeg.wav_duration(analysis_wav),
         "transcript_source": transcript.get("source"),
         "transcript_engine": transcript.get("engine"),
         "asr_model": transcript.get("model"),
@@ -224,5 +259,6 @@ def analyze_project(project_id: str, progress_cb=None) -> dict:
         "timings_ms": timings,
         "total_ms": round((time.time() - t_all) * 1000, 1),
     }
+    check_stop(final=True)
     db.save_project(project)
     return project.analysis

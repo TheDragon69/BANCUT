@@ -6,6 +6,22 @@ from pathlib import Path
 import webview
 
 
+def _stream_webview_uploads(window):
+    """Run on the WinForms thread, after pywebview registers its request filter."""
+    if webview.renderer != "edgechromium":
+        return
+    from Microsoft.Web.WebView2.Core import CoreWebView2WebResourceContext
+
+    def initialized(sender, args):
+        if args.IsSuccess:
+            # pywebview 6.2.1 intercepts every request for its request_sent event.
+            # WebView2 then tries to allocate the entire video before the POST.
+            # BANCUT uses no request hooks. Let Chromium stream files directly.
+            sender.CoreWebView2.RemoveWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All)
+
+    window.native.webview.CoreWebView2InitializationCompleted += initialized
+
+
 def show(url, profile):
     windows = sys.platform == "win32"
     webview.settings["ALLOW_DOWNLOADS"] = True
@@ -13,6 +29,8 @@ def show(url, profile):
     window = webview.create_window("BANCUT", url, width=1280, height=820,
                                    min_size=(720, 480), background_color="#151517")
     if windows:
+        window.events.before_show += _stream_webview_uploads
+
         def ready():
             if webview.renderer == "mshtml":
                 print("Microsoft Edge WebView2 Runtime is required.", file=sys.stderr, flush=True)
@@ -39,6 +57,9 @@ def show(url, profile):
                   storage_path=profile, icon=str(icon))
     if windows and webview.renderer == "mshtml":
         raise RuntimeError("Install Microsoft Edge WebView2 Runtime and reopen BANCUT.")
+    # The initial document and JS bundle exercise the same wildcard filter as uploads.
+    if smoke and windows and window.events.request_sent.is_set():
+        raise RuntimeError("WebView2 is intercepting requests and may buffer large video uploads.")
     if smoke and not loaded:
         raise RuntimeError("The desktop import control did not load.")
 

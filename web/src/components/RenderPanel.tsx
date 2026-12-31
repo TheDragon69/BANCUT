@@ -22,11 +22,9 @@ const METRIC_LABELS: Record<string, TranslationKey> = {
   source_duration_s: 'metric.source_duration_s',
   output_duration_s: 'metric.output_duration_s',
   edited_spans: 'metric.edited_spans',
-  tts_spans: 'metric.tts_spans',
   render_time_s: 'metric.render_time_s',
   video_codec: 'metric.video_codec',
   video_encoder: 'render.encoder',
-  back_asr_recall: 'metric.back_asr_recall',
 };
 
 function statusPill(t: TFunction, status: string) {
@@ -172,18 +170,15 @@ function RenderRow({ project, render, defaultOpen }: { project: Project; render:
 export interface RenderProps {
   project: Project;
   activeJob: Job | null;
-  pendingAction: string | null;
-  onChangeAction: (action: string) => Promise<void>;
   onRender: (container: Container | 'auto', encoder: VideoEncoder) => Promise<boolean>;
 }
 
-export default function RenderPanel({ project, activeJob, onRender, onChangeAction, pendingAction, children }: React.PropsWithChildren<RenderProps>) {
+export default function RenderPanel({ project, activeJob, onRender, children }: React.PropsWithChildren<RenderProps>) {
   const { t } = useI18n();
   const [container, setContainer] = useState<Container | 'auto'>('auto');
   const [encoder, setEncoder] = useState<VideoEncoder>('copy');
   const [submitting, setSubmitting] = useState(false);
-  const changingAction = pendingAction !== null;
-  const busy = changingAction || submitting || activeJob?.status === 'queued' || activeJob?.status === 'running'
+  const busy = submitting || activeJob?.status === 'queued' || activeJob?.status === 'running'
     || project.status === 'analyzing' || project.status === 'rendering';
   const renders = project.renders.filter((r) => r.variant === 'clean' && r.quality === 'final')
     .map((r) => activeJob?.type === 'render' && (activeJob.status === 'queued' || activeJob.status === 'running')
@@ -208,16 +203,7 @@ export default function RenderPanel({ project, activeJob, onRender, onChangeActi
           <h2>{t('render.clean')}</h2>
         </div>
         <div className="render-options">
-          <label className="field cleanup">
-            <span className="field-label">{t('settings.defaultCleanAction')}</span>
-            <select value={pendingAction ?? (project.default_clean_action === 'keep' ? 'mute' : project.default_clean_action)}
-              disabled={busy} onChange={e => void onChangeAction(e.target.value)}>
-              <option value="mute">{t('action.mute')}</option>
-              <option value="bleep">{t('action.bleep')}</option>
-              <option value="substitute">{t('action.substitute')}</option>
-            </select>
-            <span className="hint" role="status">{changingAction ? t('common.saving') : t('render.autosave')}</span>
-          </label>
+          <div className="cleanup"><span className="pill subtle">{t('action.mute')}</span></div>
           <label className="field">
             <span className="field-label">{t('render.encoder')}</span>
             <select value={encoder} disabled={busy} onChange={(e) => {

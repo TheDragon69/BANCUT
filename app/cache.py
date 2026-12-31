@@ -10,9 +10,6 @@ from pathlib import Path
 
 from . import config
 
-_stats_lock = threading.Lock()
-_stats = {"tts_hits": 0, "tts_misses": 0, "tts_synthesized": 0}
-
 
 def content_hash(data: bytes | str) -> str:
     if isinstance(data, str):
@@ -33,27 +30,6 @@ def file_hash(path: str | Path, chunk: int = 1 << 20) -> str:
                 break
             h.update(block)
     return h.hexdigest()
-
-
-def tts_key(provider: str, voice: str, language: str, text: str, rate_pct: int, pitch: int = 0, style: str = "", seed: int = 0) -> str:
-    return stable_key(
-        {
-            "kind": "tts",
-            "v": 2,
-            "provider": provider,
-            "voice": voice,
-            "language": language,
-            "text": text,
-            "rate_pct": int(rate_pct),
-            "pitch": int(pitch),
-            "style": style,
-            "seed": int(seed),
-        }
-    )
-
-
-def tts_path(key: str) -> Path:
-    return config.TTS_CACHE_DIR / f"{key}.wav"
 
 
 # Register before looking up an entry, including hits, retries and failed jobs.
@@ -80,49 +56,22 @@ def evict_project(folder: Path, remaining: list[Path], legacy_keep: set[str]) ->
         legacy = "v1" not in owned
         # Never construct a deletion path from manifest contents. Older versions
         # had no ownership log, so reclaim unclaimed content keys on legacy deletion.
-        for bucket in (config.AUDIO_CACHE_DIR, config.ASR_CACHE_DIR, config.DETECT_CACHE_DIR, config.TTS_CACHE_DIR):
+        for bucket in (config.AUDIO_CACHE_DIR, config.ASR_CACHE_DIR, config.DETECT_CACHE_DIR, config.CACHE_DIR / "tts"):
             if bucket.resolve() != bucket:
                 raise OSError("Redirected cache directory")
+            if not bucket.exists():  # Only legacy installations have a speech cache.
+                continue
             for path in bucket.iterdir():
                 key = path.relative_to(config.CACHE_DIR).as_posix()
                 if key in keep:
                     continue
-                if key in owned or (legacy and re.fullmatch(r"[a-f0-9]{24,64}(?:\.peaks)?\.(?:wav|json)", path.name)):
+                if key in owned or (legacy and re.fullmatch(r"[a-f0-9]{24,64}(?:\.peaks)?\.(?:wav|json|bin)", path.name)):
                     path.unlink(missing_ok=True)
-        if not remaining:
-            reset_stats()
-
-
-def record_tts(hit: bool, synthesized: bool = False) -> None:
-    with _stats_lock:
-        if hit:
-            _stats["tts_hits"] += 1
-        else:
-            _stats["tts_misses"] += 1
-        if synthesized:
-            _stats["tts_synthesized"] += 1
-
-
-def reset_stats() -> None:
-    with _stats_lock:
-        for key in _stats:
-            _stats[key] = 0
 
 
 def stats() -> dict:
-    sizes = []
-    for path in config.TTS_CACHE_DIR.glob("*.wav"):
-        try:
-            sizes.append(path.stat().st_size)
-        except FileNotFoundError:
-            continue  # Concurrent cleanup or completed temporary take.
-    with _stats_lock:
-        counters = dict(_stats)
     return {
-        "tts_entries": len(sizes),
-        "tts_bytes": sum(sizes),
         "asr_entries": len(list(config.ASR_CACHE_DIR.glob("*.json"))),
         "detect_entries": len(list(config.DETECT_CACHE_DIR.glob("*.json"))),
         "audio_entries": len(list(config.AUDIO_CACHE_DIR.glob("*.wav"))),
-        **counters,
     }

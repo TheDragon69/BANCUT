@@ -1,28 +1,28 @@
 # BANCUT
 
-**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.3.0) · [Project handbook](MASTER.md)
+**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.4.0) · [Project handbook](MASTER.md)
 
 BANCUT is a local video editor that detects profanity in Russian and English speech. It transcribes a video and marks words on a timeline. By default, it fades those words to silence and removes them from the exported subtitles.
 
 You get one video and separate SRT and WebVTT subtitles. By default, FFmpeg copies the picture without re-encoding it. BANCUT adds no watermark or overlays. Graphics already in the video stay visible.
 
-**BANCUT 0.3.0 opens in its own window.** Choose [Windows](#windows) or [Linux](#linux) to get started. Once the studio opens, [clean your first video](#clean-your-first-video).
+**BANCUT 0.4.0 opens in its own window.** Choose [Windows](#windows) or [Linux](#linux) to get started. Once the studio opens, [clean your first video](#clean-your-first-video).
 
-## Download v0.3.0
+**New in 0.4.0.** Large Windows imports stream to disk with progress. Resume interrupted analysis, zoom into dense markers and keep mutes aligned across gaps in the audio. Gradual mute is now the only cleanup option.
 
-[Windows x64 startup](https://github.com/TheDragon69/BANCUT/actions/runs/52892875783) and [all three Ubuntu 24.04 x64 packages](https://github.com/TheDragon69/BANCUT/actions/runs/52896757973) passed desktop launch checks.
+## Download v0.4.0
 
 | System | Installer | Archive |
 |---|---|---|
-| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Windows-x64.zip) |
-| Linux x64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/bancut_0.3.0-1_amd64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Linux.zip) |
-| Linux ARM64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/bancut_0.3.0-1_arm64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Linux-arm64.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Linux-arm64.zip) |
+| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.4.0/BANCUT-0.4.0-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.4.0/BANCUT-0.4.0-Windows-x64.zip) |
+| Linux x64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.4.0/bancut_0.4.0-1_amd64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.4.0/BANCUT-0.4.0-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.4.0/BANCUT-0.4.0-Linux.zip) |
+| Linux ARM64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.4.0/bancut_0.4.0-1_arm64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.4.0/BANCUT-0.4.0-Linux-arm64.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.4.0/BANCUT-0.4.0-Linux-arm64.zip) |
 
 **First launch requires internet access.** The launcher sets up Python and its dependencies. The first transcription downloads the speech model. The Windows installer is unsigned. Your operating system may warn you or block installation.
 
 ### Windows
 
-- **Installer.** Run `BANCUT-0.3.0-Windows-x64-Setup.exe`, then open **BANCUT** from Start.
+- **Installer.** Run `BANCUT-0.4.0-Windows-x64-Setup.exe`, then open **BANCUT** from Start.
 - **ZIP.** Extract the whole folder to a writable location. Double-click **BANCUT.exe** inside it. Keep the application files together.
 
 Both editions require Microsoft Edge WebView2 Runtime. Setup uses Python 3.12 and downloads missing uv and FFmpeg tools into `.bancut/`. If startup fails, check `.bancut/desktop.log` beside the executable.
@@ -40,14 +40,14 @@ Extract the entire archive into a fresh directory. Open the `BANCUT/` folder and
 **DEB** installs the same folder under `/opt/BANCUT`, resolves dependencies through APT and adds a menu entry. Choose the file matching `dpkg --print-architecture`. On Ubuntu 24.04, run the following in the download directory, then open BANCUT from the applications menu or run `bancut`.
 
 ```sh
-sudo apt install "./bancut_0.3.0-1_$(dpkg --print-architecture).deb"
+sudo apt install "./bancut_0.4.0-1_$(dpkg --print-architecture).deb"
 ```
 
 The desktop launch check runs on x64. ARM64 packages are cross-compiled and checked for matching contents. Native ARM64 startup remains untested.
 
 ### Upgrading and closing the app
 
-Wait for imports and exports to finish, then close the studio window. When upgrading from the browser version, stop the old server with Ctrl+C in its terminal. Projects and caches need no conversion. If you extract the Windows ZIP into a new folder, set `BANCUT_DATA_DIR` to your previous `data` directory before launching to reopen your library.
+Wait for imports and exports to finish, then close the studio window. When upgrading from the browser version, stop the old server with Ctrl+C in its terminal. If you extract the Windows ZIP into a new folder, set `BANCUT_DATA_DIR` to your previous `data` directory before launching to reopen your library.
 
 Closing the window stops the local service. It uses the first free loopback port from 8000 through 8009.
 
@@ -55,18 +55,20 @@ Closing the window stops the local service. It uses the first free loopback port
 
 1. **Import video.** Drop a video with sound or open the file picker. Set the optional title and speech language with the sliders button before importing. Analysis starts automatically. **EN / RU** changes the interface language.
 2. **Review the Timeline.** Drag the waveform, use the arrow keys with the waveform focused, or jump between detections. The player plays the original audio. Use **Transcript** to import corrected SRT, WebVTT or timed JSON if needed. TXT files require supported timecodes. Review the cleaned text in **Captions**.
-3. **Choose Audio cleanup** under **Clean export**. Changes save automatically. Check **Preflight** for warnings and resolve blockers. Use a container that supports the original codec when copying video. MP4 works for H.264.
+3. **Check Clean export.** Gradual mute applies automatically. Resolve preflight errors and check warnings. When copying video, choose a container that supports the original codec. MP4 works for H.264.
 4. **Select Export clean video…** and choose a destination. Save queues the render. Cancel leaves the queue unchanged. Keep BANCUT running and check the exported video and quality report before sharing.
 
-| Audio cleanup | Soundtrack | Subtitles |
-|---|---|---|
-| Gradual mute (default) | Each word fades to silence in the middle. Its edges can still be audible. | Word removed |
-| Bleep | A tone covers the interval. | `[bleep]` |
-| Substitute | A synthesized voice speaks a replacement. | Replacement text |
-
-Detection depends on transcription accuracy, timing and vocabulary. Listen to the result, especially with background music or overlapping voices. If the edges of a muted word are recognizable, try **Bleep**.
+Gradual mute fades each detected word to silence in the middle and removes it from captions. Word edges may remain recognizable. Listen closely where speech overlaps or music plays.
 
 ### Long recordings
+
+**Windows.** Large imports stream to disk. The studio shows the upload percentage, then checks the video. If a previous import left the window black, close that instance and restart from the updated version. Check the library first. If the project is missing, import the original again. During playback, a loading message indicates buffering. Use **Retry** if the player reports an error.
+
+Turn the mouse wheel over the waveform to zoom, or use **+** and **−**. Click a group to zoom in, then click a marker to seek. Scroll with Shift + wheel or the lower slider. **Fit all** restores the overview. **Follow playhead** keeps playback in view.
+
+Use **Pause** during analysis and wait for the paused status before closing. **Resume analysis** reuses compatible completed sections after a pause or interruption. If no checkpoint exists, choose **Re-run analysis**. **Cancel** clears unfinished transcription progress. These controls take effect at a processing boundary, which may take a full section. Restart interrupted exports from the beginning.
+
+**Older projects.** Run analysis again before exporting an older automatic transcript. This realigns speech and mutes with the video clock and generates waveform detail. Uploaded corrections keep their own timestamps. Review old edits. Bleeps and speech replacements become mutes, manual inserts are inactive, and completed exports remain unchanged. Back up the library before switching if you need the old settings.
 
 The studio saves one project copy and transcribes in ten-minute sections. Since v0.1.1, uploads have no default size limit. If you set `BANCUT_MAX_UPLOAD_MB`, set it to `0` before launch to disable that limit.
 
@@ -80,7 +82,7 @@ For six hours with gradual mute, allow space for the project copy plus about 9 G
 - The trash button beside a project deletes its files, job history and cache entries. Shared entries stay until the last project using them is deleted. Some older cache entries lack ownership information and may need to be regenerated.
 - The studio saves the video in your chosen folder. Deleting the project leaves that export intact. Back up any captions, audio and quality reports you need before deleting a project.
 - Windows stores projects in `data/` beside the application. The Linux launcher uses `$XDG_DATA_HOME/bancut/data` or `~/.local/share/bancut/data`. Set `BANCUT_DATA_DIR` before launch to choose another location.
-- Speech recognition runs locally. Edge voices send replacement text to an online service. Automatic voice selection can use Edge. Windows SAPI voices work locally when installed. The placeholder produces test tones. Voices marked as requiring consent need a valid record.
+- Speech recognition runs locally. BANCUT no longer synthesizes speech or sends replacement text to online voices.
 - Use media you have permission to edit. Keep the studio on localhost. It has no user authentication.
 
 ### GPU transcription and rendering
@@ -103,7 +105,7 @@ Uploads now compute the cache key while saving. Identical imports can share reco
 bash scripts/start-linux.sh
 ```
 
-Close the window to stop the local service. Wait for imports and exports to finish first. Stop any previous server before opening the same library. Projects and caches need no conversion. Desktop language preferences are separate from the browser. Playback depends on the system codecs.
+Close the window to stop the local service. Wait for imports and exports to finish first. Stop any previous server before opening the same library. Desktop language preferences are separate from the browser. Playback depends on the system codecs.
 
 For API development with Python 3.12, Tkinter and FFmpeg 6+ with ffprobe on PATH, run `python -m pip install -r requirements.txt` in a virtual environment and `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`. The [interactive API](http://127.0.0.1:8000/docs) includes the [render variants](MASTER.md#render-contract).
 

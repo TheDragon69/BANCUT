@@ -7,11 +7,7 @@ export default function RenderSide(props: RenderProps) {
   const { preflight } = props.project;
   const state = preflight.variants.clean;
   const analyzing = props.project.status === 'analyzing';
-  const items = preflight.items.filter((item) =>
-    item.variants.includes('clean') &&
-    (item.status !== 'pass' || !['consent', 'tts_provider'].includes(item.id)),
-  );
-
+  const items = preflight.items.filter(item => item.variants.includes('clean'));
   return (
     <div className="render-side">
       <RenderPanel {...props}>

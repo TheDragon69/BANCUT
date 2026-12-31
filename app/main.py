@@ -1,4 +1,4 @@
-"""BANCUT HTTP API: projects, review decisions, approvals, renders, QC, voices and consent."""
+"""BANCUT HTTP API: projects, review decisions, approvals, renders and QC."""
 
 from __future__ import annotations
 
@@ -11,31 +11,27 @@ import subprocess
 import sys
 import threading
 import uuid
-from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 import anyio
-from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, analysis, asr, cache, config, db, ffmpeg, jobs, planner, preflight, profanity, render
-from . import destination, tts as tts_mod
+from . import __version__, analysis, asr, cache, config, db, ffmpeg, jobs, planner, preflight, render
+from . import destination
 from .models import (
-    Consent,
-    Container,
     PreflightReport,
     Project,
     ProjectSummary,
     RenderOutputs,
     RenderRecord,
     Slot,
-    Voice,
 )
-from .schemas import ApproveRequest, ConsentCreate, ManualSlotCreate, ProjectPatch, RenderRequest, SlotPatch, VoiceCreate
-from .textutil import estimate_syllables
+from .schemas import ApproveRequest, ManualSlotCreate, ProjectPatch, RenderRequest, SlotPatch
 from .transcripts import parse_transcript
 
 # Keep cleanup exclusive through upload, job submission and project updates.
@@ -67,7 +63,7 @@ async def _storage_access(request: Request):
             _cleaning = False
 
 
-app = FastAPI(dependencies=[Depends(_storage_access)], title="BANCUT", version=__version__, description="Profanity-aware dubbing and clean-version studio")
+app = FastAPI(dependencies=[Depends(_storage_access)], title="BANCUT", version=__version__, description="Local speech cleanup studio")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -103,10 +99,8 @@ def _get_project(project_id: str) -> Project:
 
 
 def _project_payload(project: Project) -> dict:
-    for slot in project.slots:
-        if not slot.candidates:
-            planner.refresh_slot(slot)
     payload = project.model_dump()
+    payload["resumable"] = (_pdir(project.id) / "checkpoint" / "manifest.json").is_file()
     payload["plan_hash"] = planner.compute_plan_hash(project)
     payload["approval_valid"] = planner.approval_is_valid(project)
     payload["preflight"] = preflight.run_preflight(project, source_available=_has_source(project)).model_dump()
@@ -190,27 +184,6 @@ def _check_storage(path: Path) -> None:
 def _approval_errors(project: Project) -> list[str]:
     errors: list[str] = []
     seen: set[str] = set()
-    consents = db.list_consents()
-    for variant in ("edited", "clean"):
-        for slot, text, action in planner.tts_slots(project, variant):
-            if not text:
-                msg = f"Slot {slot.id} needs replacement text for '{action}' ({variant} variant)."
-                if msg not in seen:
-                    seen.add(msg)
-                    errors.append(msg)
-            if slot.voice_id:
-                voice = tts_mod.get_voice(slot.voice_id)
-                if not voice:
-                    msg = f"Slot {slot.id} references an unknown voice '{slot.voice_id}'."
-                elif not voice.available:
-                    msg = f"Slot {slot.id}: voice '{voice.display_name}' is not available on this machine."
-                elif voice.requires_consent and not tts_mod.voice_has_valid_consent(voice.id, consents):
-                    msg = f"Slot {slot.id}: voice '{voice.display_name}' needs a valid consent record before synthesis."
-                else:
-                    continue
-                if msg not in seen:
-                    seen.add(msg)
-                    errors.append(msg)
     for variant in ("edited", "clean"):
         for first, second in planner.variant_overlaps(project, variant):
             msg = f"Slots {first} and {second} overlap in the {variant} variant. Move or shorten one of them."
@@ -224,41 +197,21 @@ def _approval_errors(project: Project) -> list[str]:
 
 @app.get("/api/health")
 def health() -> dict:
-    installed = tts_mod.sapi_installed_voices()
-    edge_ok = tts_mod.edge_importable()
     return {
         "status": "ok",
         "version": __version__,
         "python": sys.version.split()[0],
         "ffmpeg": ffmpeg.version(),
-        "providers": {
-            "sapi": {"available": bool(installed), "installed_voices": installed},
-            "edge": {"available": edge_ok, "note": "Requires network access; offline-safe renders fall back to SAPI." if not edge_ok else "edge-tts importable; network required."},
-            "placeholder": {"available": True, "note": "Tone fallback used only when no real voice engine exists."},
-        },
         "asr": {"available": asr.asr_available(), "model": asr.asr_model_name(),
                 "note": "Local speech recognition with faster-whisper."},
-        "pipeline": ["ingest", "VAD/chunking", "ASR + alignment", "profanity/context planner", "TTS + timing fit", "mix + mux + QC"],
+        "pipeline": ["ingest", "VAD/chunking", "ASR + alignment", "profanity/context planner", "gradual mute", "mix + mux + QC"],
         "cache": cache.stats(),
-        "voices": [v.model_dump() for v in tts_mod.list_voices()],
     }
 
 
 @app.get("/api/cache/stats")
 def cache_stats() -> dict:
     return cache.stats()
-
-
-@app.delete("/api/cache/tts")
-def clear_tts_cache() -> dict:
-    removed = 0
-    for path in config.TTS_CACHE_DIR.glob("*.wav"):
-        try:
-            path.unlink()
-            removed += 1
-        except OSError:
-            pass
-    return {"removed": removed, "cache": cache.stats()}
 
 
 @app.delete("/api/cache-and-projects", status_code=204)
@@ -275,7 +228,6 @@ def clear_cache_and_projects() -> Response:
                     shutil.rmtree(root)
         finally:
             config.ensure_dirs()
-        cache.reset_stats()
         db.delete_all_projects()
     except OSError as exc:
         raise HTTPException(409, "Cleanup incomplete. Close open files and retry.") from exc
@@ -314,8 +266,8 @@ async def _create_project(
     ext = Path(filename).suffix.lower()
     if ext not in config.ALLOWED_VIDEO_EXT:
         raise HTTPException(status_code=422, detail=f"Unsupported video format '{ext or 'none'}'. Use: {', '.join(sorted(config.ALLOWED_VIDEO_EXT))}.")
-    if mode not in ("annotate", "dub", "clean"):
-        raise HTTPException(status_code=422, detail="mode must be annotate, dub or clean.")
+    if mode not in ("annotate", "clean"):
+        raise HTTPException(status_code=422, detail="mode must be annotate or clean.")
     if language_hint not in ("auto", "ru", "en"):
         raise HTTPException(status_code=422, detail="language_hint must be auto, ru or en.")
 
@@ -357,7 +309,6 @@ async def _create_project(
         title=(title or Path(filename).stem).strip()[:160] or "Untitled clip",
         description=description,
         mode=mode,  # type: ignore[arg-type]
-        default_clean_action="mute" if mode == "clean" else "bleep",
         language_hint=language_hint,  # type: ignore[arg-type]
         source_filename=filename,
         source_path=f"source{ext}",
@@ -381,10 +332,13 @@ def get_project(project_id: str) -> dict:
 @app.patch("/api/projects/{project_id}")
 def patch_project(project_id: str, patch: ProjectPatch) -> dict:
     project = _get_project(project_id)
+    if jobs.manager.active_for_project(project_id):
+        raise HTTPException(409, "Wait for the current job before changing settings.")
     fields = patch.model_fields_set
-    old_default = project.default_clean_action
     for key in fields:
         value = getattr(patch, key)
+        if value is None:
+            continue
         if key == "title" and value is not None:
             value = value.strip()[:160] or project.title
         if key == "tags" and value is not None:
@@ -392,10 +346,6 @@ def patch_project(project_id: str, patch: ProjectPatch) -> dict:
         if key == "labels" and value is not None:
             value = [t.strip() for t in value if t.strip()][:30]
         setattr(project, key, value)
-    if "default_clean_action" in fields and project.default_clean_action != old_default:
-        for slot in project.slots:
-            if not slot.manual and slot.clean_action == old_default:
-                slot.clean_action = project.default_clean_action
     if project.status == "rendered":
         project.status = "review"
     db.save_project(project)
@@ -454,7 +404,8 @@ async def upload_transcript(project_id: str, file: UploadFile = File(...)) -> di
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     parsed["filename"] = file.filename
-    (_pdir(project.id) / "transcript.json").write_text(json.dumps(parsed, ensure_ascii=False), encoding="utf-8")
+    asr.atomic_json(_pdir(project.id) / "transcript.json", parsed)
+    shutil.rmtree(_pdir(project.id) / "checkpoint", ignore_errors=True)
     project.transcript_filename = file.filename
     project.status = "analyzing"
     db.save_project(project)
@@ -473,20 +424,24 @@ def get_transcript(project_id: str) -> Response:
 
 
 @app.get("/api/projects/{project_id}/waveform")
-def get_waveform(project_id: str) -> list[float]:
+def get_waveform(project_id: str, start: float = Query(0, ge=0, le=1e7),
+                 end: float | None = Query(None, gt=0, le=1e7),
+                 buckets: int = Query(480, ge=1, le=4096)) -> list[float]:
     project = _get_project(project_id)
     path = _pdir(project.id) / "waveform.json"
-    if path.exists():
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-    src = _pdir(project.id) / project.source_path
-    if not src.exists():
-        raise HTTPException(status_code=404, detail="Source media is missing.")
-    data = ffmpeg.compute_waveform(src)
-    path.write_text(json.dumps(data), encoding="utf-8")
-    return data
+    if end is None and not start and buckets == 480 and path.exists():
+        return json.loads(path.read_bytes())
+    end = end if end is not None else (project.media.duration if project.media else 0)
+    if start >= end:
+        raise HTTPException(422, "Invalid waveform range.")
+    digest = (project.analysis or {}).get("source_hash")
+    if not digest:
+        raise HTTPException(404, "Run analysis to generate waveform detail.")
+    wav = analysis.audio_path(digest)
+    detail = wav.with_suffix(".peaks.bin")
+    if not detail.is_file():
+        raise HTTPException(404, "Run analysis to generate waveform detail.")
+    return ffmpeg.waveform_range(detail, start, end, buckets)
 
 
 @app.get("/api/projects/{project_id}/source")
@@ -535,16 +490,9 @@ def patch_slot(project_id: str, slot_id: str, patch: SlotPatch) -> dict:
     for key in fields:
         if key in ("start", "end"):
             continue
-        if key == "voice_id":
-            value = patch.voice_id
-            if value is not None and not tts_mod.get_voice(value):
-                raise HTTPException(status_code=422, detail=f"Voice '{value}' was not found.")
-            slot.voice_id = value
-        elif key == "clean_text":
-            slot.clean_text = (patch.clean_text or "").strip()
-        elif key == "dub_text":
-            slot.dub_text = (patch.dub_text or "").strip()
-        elif key == "notes":
+        if getattr(patch, key) is None:
+            continue
+        if key == "notes":
             slot.notes = (patch.notes or "")[:500]
         elif key == "text":
             slot.text = (patch.text or "").strip() or slot.text
@@ -552,7 +500,6 @@ def patch_slot(project_id: str, slot_id: str, patch: SlotPatch) -> dict:
             slot.context = (patch.context or "")[:1000]
         else:
             setattr(slot, key, getattr(patch, key))
-    planner.refresh_slot(slot)
     if project.status == "rendered":
         project.status = "review"
     db.save_project(project)
@@ -570,39 +517,22 @@ def add_manual_slot(project_id: str, req: ManualSlotCreate) -> dict:
     for other in project.slots:
         if req.start < other.end - 0.001 and req.end > other.start + 0.001:
             raise HTTPException(status_code=422, detail=f"New slot overlaps slot {other.id}. Move the boundaries.")
-    if req.voice_id and not tts_mod.get_voice(req.voice_id):
-        raise HTTPException(status_code=422, detail=f"Voice '{req.voice_id}' was not found.")
-    action = req.action
-    clean_text = req.clean_text.strip()
-    dub_text = req.dub_text.strip()
-    if action in ("dub", "insert") and not dub_text:
-        raise HTTPException(status_code=422, detail="Phrase text (dub_text) is required for dub/insert slots.")
-    if action == "substitute" and not clean_text:
-        clean_text = dub_text
-        if not clean_text:
-            raise HTTPException(status_code=422, detail="Replacement text (clean_text) is required for substitute slots.")
-    clean_action = req.clean_action or project.default_clean_action
     slot = Slot(
         id="m" + uuid.uuid4().hex[:8],
         start=round(req.start, 3),
         end=round(req.end, 3),
-        text=req.text.strip() or dub_text or clean_text or "(manual span)",
-        context=req.context.strip() or "Manual insert",
+        text=req.text.strip() or "(manual span)",
+        context=req.context.strip() or "Manual mute",
         language=req.language,
         severity=req.severity,
         confidence=1.0,
         speaker=req.speaker,
         detection_ids=[],
         source="manual",
-        action=action,
-        clean_action=clean_action if clean_action in ("keep", "mute", "bleep", "substitute") else "bleep",
-        clean_text=clean_text,
-        dub_text=dub_text,
-        voice_id=req.voice_id,
+        action=req.action,
         notes=req.notes[:500],
         manual=True,
     )
-    planner.refresh_slot(slot)
     project.slots.append(slot)
     project.slots.sort(key=lambda s: (s.start, s.end))
     if project.status == "rendered":
@@ -647,8 +577,6 @@ def approve_plan(project_id: str, req: ApproveRequest) -> dict:
     project.approved_by = (req.approved_by or "Reviewer").strip()[:80] or "Reviewer"
     project.approved_at = db.now_iso()
     project.approval_hash = planner.compute_plan_hash(project)
-    if project.status in ("uploaded", "analyzing", "failed"):
-        project.status = "review"
     db.save_project(project)
     return _project_payload(project)
 
@@ -697,6 +625,13 @@ def start_render(project_id: str, req: RenderRequest, request: Request):
             raise HTTPException(status_code=409, detail="The project changed. Refresh before rendering.")
     job, record = jobs.manager.submit_render(project.id, req.variant, req.quality, container, target, req.video_encoder)
     return {"job": job.model_dump(), "render": record.model_dump()}
+
+
+@app.post("/api/jobs/{job_id}/{command}", status_code=202)
+def control_analysis(job_id: str, command: Literal["pause", "cancel"]):
+    if not jobs.manager.stop_analysis(job_id, command):
+        raise HTTPException(409, "Analysis is no longer active.")
+    return {"requested": command}
 
 
 @app.get("/api/jobs/{job_id}")
@@ -757,100 +692,6 @@ def preview_captions(project_id: str, variant: str = Query("clean", pattern="^(e
     srt, vtt, count = render.preview_captions(project, variant)
     return {"variant": variant, "srt": srt, "vtt": vtt, "cue_count": count}
 
-
-# ============================================================ voices & consent
-
-@app.get("/api/voices")
-def list_voices() -> list[Voice]:
-    return tts_mod.list_voices()
-
-
-@app.post("/api/voices", status_code=201)
-def create_voice(req: VoiceCreate) -> Voice:
-    if req.provider_voice.lower().startswith("placeholder"):
-        raise HTTPException(status_code=422, detail="Custom voices must map to a real SAPI or Edge voice.")
-    voice = tts_mod.create_custom_voice(
-        display_name=req.display_name,
-        provider_voice=req.provider_voice,
-        language=req.language,
-        gender=req.gender,
-        style=req.style,
-        description=req.description,
-        requires_consent=req.requires_consent,
-    )
-    return tts_mod.get_voice(voice.id) or voice
-
-
-@app.delete("/api/voices/{voice_id}", status_code=204)
-def delete_voice(voice_id: str):
-    voice = tts_mod.get_voice(voice_id)
-    if not voice:
-        raise HTTPException(status_code=404, detail="Voice not found.")
-    if voice.builtin:
-        raise HTTPException(status_code=422, detail="Built-in voices cannot be deleted.")
-    db.delete_voice(voice_id)
-    for consent in db.list_consents(voice_id):
-        db.delete_consent(consent.id)
-    return JSONResponse(status_code=204, content=None)
-
-
-@app.get("/api/voices/{voice_id}/consents")
-def list_voice_consents(voice_id: str) -> list[Consent]:
-    if not tts_mod.get_voice(voice_id):
-        raise HTTPException(status_code=404, detail="Voice not found.")
-    return db.list_consents(voice_id)
-
-
-@app.post("/api/voices/{voice_id}/consents", status_code=201)
-def add_consent(voice_id: str, req: ConsentCreate) -> Consent:
-    voice = tts_mod.get_voice(voice_id)
-    if not voice:
-        raise HTTPException(status_code=404, detail="Voice not found.")
-    signed_at = req.signed_at or datetime.now(timezone.utc).date().isoformat()
-    try:
-        date.fromisoformat(signed_at[:10])
-        if req.expires_at:
-            date.fromisoformat(req.expires_at[:10])
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="signed_at and expires_at must be ISO dates (YYYY-MM-DD).") from exc
-    consent = Consent(
-        id="c_" + uuid.uuid4().hex[:10],
-        voice_id=voice_id,
-        signer=req.signer.strip(),
-        subject=req.subject.strip(),
-        scope=req.scope.strip(),
-        evidence=req.evidence.strip(),
-        signed_at=signed_at,
-        expires_at=req.expires_at or None,
-        notes=req.notes.strip(),
-        created_at=db.now_iso(),
-    )
-    return db.save_consent(consent)
-
-
-@app.get("/api/consents")
-def all_consents() -> list[Consent]:
-    return db.list_consents()
-
-
-@app.delete("/api/consents/{consent_id}", status_code=204)
-def delete_consent(consent_id: str):
-    if not db.delete_consent(consent_id):
-        raise HTTPException(status_code=404, detail="Consent record not found.")
-    return JSONResponse(status_code=204, content=None)
-
-
-# ============================================================ phrase bank
-
-@app.get("/api/phrasebank")
-def get_phrasebank() -> dict:
-    bank = planner.load_phrasebank()
-    languages = {}
-    for lang, phrases in bank["languages"].items():
-        languages[lang] = [
-            {**p, "syllables": estimate_syllables(p["text"], lang)} for p in phrases
-        ]
-    return {"review_status": bank.get("review_status", ""), "languages": languages}
 
 
 # ============================================================ static frontend

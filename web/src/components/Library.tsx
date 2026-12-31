@@ -36,6 +36,7 @@ function ImportVideo({ onCreated }: Pick<Props, 'onCreated'>) {
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [language, setLanguage] = useState('auto');
+  const [percent, setPercent] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [options, setOptions] = useState(false);
@@ -45,9 +46,10 @@ function ImportVideo({ onCreated }: Pick<Props, 'onCreated'>) {
     if (submitting) return;
     setFile(video);
     setError('');
+    setPercent(0);
     setSubmitting(true);
     try {
-      const result = await api.createProject(video, title.trim(), language);
+      const result = await api.createProject(video, title.trim(), language, setPercent);
       onCreated(result.project, result.job);
     } catch (err) {
       setError(errorLines(err).join(' '));
@@ -78,7 +80,10 @@ function ImportVideo({ onCreated }: Pick<Props, 'onCreated'>) {
       }}>
       <div className="import-target" aria-live="polite">
         <Signal /><Signal right />
-        <h1>{submitting ? t('common.uploading') : dragging ? t('upload.release') : t('upload.drop')}</h1>
+        <h1>{submitting
+          ? percent === 100 ? t('upload.checking') : `${t('common.uploading')} ${percent}%`
+          : dragging ? t('upload.release') : t('upload.drop')}</h1>
+        {submitting && <progress aria-label={t('common.uploading')} value={percent} max={100} />}
         <p>{file ? `${file.name} (${fmtBytes(file.size)})` : t('upload.about')}</p>
         <div className="import-actions">
           <input type="file" hidden ref={picker} accept="video/*,.mkv,.mov,.webm,.avi,.ts,.m4v,.wmv,.mpg,.mpeg,.flv"

@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from app import planner
-from app.models import Cue, Detection, MediaInfo, Project, Slot, Word
+from app.models import Detection, MediaInfo, Project, Slot, Word
 
 # Cue 1: one flagged word inside a sentence.
 # Cue 2: two flagged words in the same cue (grouped into one span with punctuation kept).
@@ -44,7 +44,7 @@ def upload_project(
     transcript: str = DEMO_SRT,
     *,
     title: str = "Demo clip",
-    mode: str = "dub",
+    mode: str = "clean",
     language_hint: str = "en",
     wait: bool = True,
 ) -> tuple[str, dict]:
@@ -96,7 +96,6 @@ def make_detection(
     *,
     language: str = "en",
     severity: int = 3,
-    suggested_clean: str = "fudge",
     cue_id: int | None = 0,
     speaker: str | None = None,
     id_: str = "d001",
@@ -113,7 +112,6 @@ def make_detection(
         cue_id=cue_id,
         speaker=speaker,
         reason=f"lexicon:'{text.lower()}'",
-        suggested_clean=suggested_clean,
     )
 
 
@@ -125,10 +123,7 @@ def make_slot(
     text: str = "fucking",
     language: str = "en",
     action: str = "keep",
-    clean_action: str = "bleep",
-    clean_text: str = "fudge",
-    dub_text: str = "",
-    voice_id: str | None = None,
+    clean_action: str = "mute",
     manual: bool = False,
 ) -> Slot:
     return Slot(
@@ -139,9 +134,6 @@ def make_slot(
         language=language,  # type: ignore[arg-type]
         action=action,  # type: ignore[arg-type]
         clean_action=clean_action,  # type: ignore[arg-type]
-        clean_text=clean_text,
-        dub_text=dub_text,
-        voice_id=voice_id,
         manual=manual,
     )
 

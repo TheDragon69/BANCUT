@@ -19,6 +19,7 @@ export default function PlayerPanel({ active, projectId, duration, waveform, det
   const videoRef = useRef<HTMLVideoElement>(null);
   const [time, setTime] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
+  const [waiting, setWaiting] = useState(true);
   const [failed, setFailed] = useState(false);
   const [volume, setVolume] = useState(1);
   const [playing, setPlaying] = useState(false);
@@ -95,6 +96,11 @@ export default function PlayerPanel({ active, projectId, duration, waveform, det
             if (!document.fullscreenElement) togglePlay();
           }}
           onError={() => setFailed(true)}
+          onLoadStart={() => setWaiting(true)}
+          onLoadedData={() => setWaiting(false)}
+          onWaiting={() => setWaiting(true)}
+          onPlaying={() => setWaiting(false)}
+          onCanPlay={() => setWaiting(false)}
           onVolumeChange={e => {
             setVolume(e.currentTarget.volume);
             setMuted(e.currentTarget.muted);
@@ -103,17 +109,31 @@ export default function PlayerPanel({ active, projectId, duration, waveform, det
           playsInline
           preload="metadata"
           onLoadedMetadata={(e) => {
+            if (e.currentTarget.paused) setWaiting(false);
             const d = e.currentTarget.duration;
             if (Number.isFinite(d) && d > 0) setMediaDuration(d);
             setTime(e.currentTarget.currentTime);
           }}
           onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
-          onSeeked={(e) => setTime(e.currentTarget.currentTime)}
+          onSeeking={() => setWaiting(true)}
+          onSeeked={(e) => {
+            setWaiting(false);
+            setTime(e.currentTarget.currentTime);
+          }}
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
           onEnded={() => setPlaying(false)}
         />
-        {failed && <p role="alert">{t('player.unsupported')}</p>}
+        {failed ? (
+          <div className="player-error" role="alert">
+            {t('player.unsupported')}
+            <button type="button" className="btn small" onClick={() => {
+              setFailed(false);
+              setPlaying(false);
+              videoRef.current?.load();
+            }}>{t('common.retry')}</button>
+          </div>
+        ) : waiting && <div className="player-loading" role="status">{t('player.loading')}</div>}
       </div>
       <div className="player-controls">
         <button className="icon-btn" title={t('player.previous')} aria-label={t('player.previous')}
@@ -148,6 +168,7 @@ export default function PlayerPanel({ active, projectId, duration, waveform, det
         </button>}
       </div>
       <Timeline
+        projectId={projectId}
         duration={total}
         waveform={waveform}
         detections={detections}

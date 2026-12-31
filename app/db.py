@@ -1,15 +1,15 @@
-"""Small SQLite document store. Projects, voices and jobs are stored as JSON documents."""
+"""Small SQLite document store. Projects and jobs are stored as JSON documents."""
 
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
 from datetime import datetime, timezone
-from typing import Any
 
 from . import config
-from .models import Consent, Job, Project, RenderRecord, Voice
+from .models import Job, Project, RenderRecord
 
 _lock = threading.RLock()
 
@@ -31,17 +31,6 @@ CREATE TABLE IF NOT EXISTS jobs (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS voices (
-    id TEXT PRIMARY KEY,
-    data TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS consents (
-    id TEXT PRIMARY KEY,
-    voice_id TEXT NOT NULL,
-    data TEXT NOT NULL,
-    created_at TEXT NOT NULL
-);
 """
 
 
@@ -55,6 +44,28 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
+def _discard_partial_files(project_id: str, render_id: str | None = None) -> None:
+    """Only clean known scratch files inside interrupted projects in this library."""
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", project_id):
+        return
+    folder = config.PROJECTS_DIR / project_id
+    names = ("analysis_16k.tmp.wav", "transcript.tmp", "waveform.tmp", "detections.tmp")
+    if render_id is not None:
+        if not re.fullmatch(r"r_[a-zA-Z0-9_-]+", render_id):
+            return
+        folder = folder / "renders" / render_id
+        names = ("mix.wav", "stem_original.wav", "stem_inserts.wav", "mix.ffgraph",
+                 "video.mp4", "video.mov", "video.webm", "captions.srt", "captions.vtt", "qc.json", "qc.md")
+    try:
+        if folder.resolve() != folder:
+            return
+        for name in names:
+            (folder / name).unlink(missing_ok=True)
+    except OSError:
+        # A file held by a surviving FFmpeg process must not block recovery.
+        pass
+
+
 def init_db() -> None:
     with _lock:
         conn = _connect()
@@ -66,6 +77,26 @@ def init_db() -> None:
                 "WHERE status IN ('queued','running')",
                 (now_iso(),),
             )
+            for row in conn.execute(
+                "SELECT id,data FROM projects WHERE json_extract(data,'$.status') IN ('analyzing','rendering') "
+                "OR EXISTS (SELECT 1 FROM json_each(data,'$.renders') WHERE json_extract(value,'$.status') IN ('queued','running'))"
+            ).fetchall():
+                # Keep historical fields and completed exports intact.
+                data = json.loads(row["data"])
+                now = now_iso()
+                if data["status"] == "analyzing":
+                    _discard_partial_files(row["id"])
+                    data["status"] = "failed"
+                elif data["status"] == "rendering":
+                    data["status"] = "review"
+                for record in data.get("renders", []):
+                    if record.get("status") in ("queued", "running"):
+                        _discard_partial_files(row["id"], record["id"])
+                        record.update(status="failed", message="Export interrupted", finished_at=now,
+                                      error="Interrupted by restart. Start a new export.")
+                data["updated_at"] = now
+                conn.execute("UPDATE projects SET data=?, updated_at=? WHERE id=?",
+                             (json.dumps(data, ensure_ascii=False), now, row["id"]))
             conn.commit()
         finally:
             conn.close()
@@ -150,25 +181,6 @@ def update_render(project_id: str, render: RenderRecord) -> None:
         save_project(project)
 
 
-def update_slot_fits(project_id: str, fits: dict[str, "FitInfo"]) -> None:  # type: ignore[name-defined]
-    """Attach fresh timing-fit results to matching slots without overwriting concurrent user edits."""
-    if not fits:
-        return
-    with _lock:
-        project = get_project(project_id)
-        if not project:
-            return
-        changed = False
-        for slot in project.slots:
-            if slot.id in fits:
-                slot.fit = fits[slot.id]
-                changed = True
-        if changed:
-            save_project(project)
-
-
-# ---------------------------------------------------------------- jobs
-
 def save_job(job: Job) -> Job:
     job.updated_at = now_iso()
     with _lock:
@@ -234,91 +246,3 @@ def list_jobs(project_id: str | None = None, limit: int = 50) -> list[Job]:
     finally:
         conn.close()
     return [_job_from_row(r) for r in rows]
-
-
-# ---------------------------------------------------------------- voices / consents
-
-def save_voice(voice: Voice) -> Voice:
-    with _lock:
-        conn = _connect()
-        try:
-            conn.execute(
-                "INSERT INTO voices(id, data, updated_at) VALUES(?,?,?) "
-                "ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at",
-                (voice.id, voice.model_dump_json(), now_iso()),
-            )
-            conn.commit()
-        finally:
-            conn.close()
-    return voice
-
-
-def list_custom_voices() -> list[Voice]:
-    conn = _connect()
-    try:
-        rows = conn.execute("SELECT data FROM voices ORDER BY updated_at DESC").fetchall()
-    finally:
-        conn.close()
-    return [Voice.model_validate_json(r["data"]) for r in rows]
-
-
-def get_voice_record(voice_id: str) -> Voice | None:
-    conn = _connect()
-    try:
-        row = conn.execute("SELECT data FROM voices WHERE id=?", (voice_id,)).fetchone()
-    finally:
-        conn.close()
-    return Voice.model_validate_json(row["data"]) if row else None
-
-
-def delete_voice(voice_id: str) -> bool:
-    with _lock:
-        conn = _connect()
-        try:
-            cur = conn.execute("DELETE FROM voices WHERE id=?", (voice_id,))
-            conn.commit()
-            return cur.rowcount > 0
-        finally:
-            conn.close()
-
-
-def save_consent(consent: Consent) -> Consent:
-    with _lock:
-        conn = _connect()
-        try:
-            conn.execute(
-                "INSERT INTO consents(id, voice_id, data, created_at) VALUES(?,?,?,?) "
-                "ON CONFLICT(id) DO UPDATE SET data=excluded.data",
-                (consent.id, consent.voice_id, consent.model_dump_json(), consent.created_at),
-            )
-            conn.commit()
-        finally:
-            conn.close()
-    return consent
-
-
-def list_consents(voice_id: str | None = None) -> list[Consent]:
-    conn = _connect()
-    try:
-        if voice_id:
-            rows = conn.execute("SELECT data FROM consents WHERE voice_id=? ORDER BY created_at DESC", (voice_id,)).fetchall()
-        else:
-            rows = conn.execute("SELECT data FROM consents ORDER BY created_at DESC").fetchall()
-    finally:
-        conn.close()
-    return [Consent.model_validate_json(r["data"]) for r in rows]
-
-
-def delete_consent(consent_id: str) -> bool:
-    with _lock:
-        conn = _connect()
-        try:
-            cur = conn.execute("DELETE FROM consents WHERE id=?", (consent_id,))
-            conn.commit()
-            return cur.rowcount > 0
-        finally:
-            conn.close()
-
-
-def get_meta(key: str) -> Any:
-    return None

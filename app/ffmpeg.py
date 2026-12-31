@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 import wave
 from pathlib import Path
@@ -13,8 +12,6 @@ import numpy as np
 
 from . import config
 from .models import MediaInfo
-
-SAMPLE_RATE = 48000
 
 
 class FFmpegError(RuntimeError):
@@ -101,18 +98,19 @@ def version() -> str:
         return f"unavailable ({exc})"
 
 
+CLOCK_VERSION = 2
+
+
+def audio_clock(rate: int) -> str:
+    """Honor packet time from the container origin, filling gaps and cutting overlaps."""
+    return f"aresample={rate}:async=1:first_pts=0:min_hard_comp=0.01,asetpts=N/SR/TB"
+
+
 def extract_analysis_audio(src: str | Path, out_wav: str | Path) -> Path:
-    """16 kHz mono PCM used for ASR and voice analysis. Video is never decoded."""
+    """16 kHz mono PCM used for ASR and waveform analysis. Video is never decoded."""
     out_wav = Path(out_wav)
     out_wav.parent.mkdir(parents=True, exist_ok=True)
-    ffmpeg(["-i", str(src), "-vn", "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(out_wav)])
-    return out_wav
-
-
-def to_wav48(src: str | Path, out_wav: str | Path) -> Path:
-    out_wav = Path(out_wav)
-    out_wav.parent.mkdir(parents=True, exist_ok=True)
-    ffmpeg(["-i", str(src), "-vn", "-ac", "2", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le", str(out_wav)])
+    ffmpeg(["-i", str(src), "-vn", "-map", "0:a:0", "-af", audio_clock(16000), "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(out_wav)])
     return out_wav
 
 
@@ -139,65 +137,46 @@ def read_wav_mono(path: str | Path) -> tuple[np.ndarray, int]:
 
 
 def analysis_waveform(path: Path, buckets: int = 480) -> list[float]:
-    """Get peaks one bucket at a time from the cached mono PCM16 WAV."""
-    with wave.open(str(path), "rb") as wav:
-        edges = np.linspace(0, wav.getnframes(), buckets + 1, dtype=int)
-        peaks = []
-        for frames in np.diff(edges):
-            raw = wav.readframes(int(frames))
-            samples = np.frombuffer(raw, dtype="<i2")
-            peaks.append(max(int(samples.max(initial=0)), -int(samples.min(initial=0))))
+    """Build 10 ms peaks in bounded blocks, then reduce them for the overview."""
+    detail = path.with_suffix(".peaks.bin")
+    tmp = detail.with_suffix(".tmp")
+    with wave.open(str(path), "rb") as wav, tmp.open("wb") as stream:
+        step = wav.getframerate() // 100
+        while raw := wav.readframes(step * 4096):
+            samples = np.frombuffer(raw, dtype="<i2").astype(np.int32)
+            levels = np.maximum.reduceat(np.abs(samples), np.arange(0, samples.size, step))
+            stream.write(levels.astype("<u2").tobytes())
+    tmp.replace(detail)
+    return waveform_range(detail, 0, detail.stat().st_size / 200, buckets)
+
+
+def waveform_range(detail: Path, start: float, end: float, buckets: int) -> list[float]:
+    """Max-pool just the visible interval. Missing tail audio stays silent."""
+    edges = np.linspace(start * 100, end * 100, buckets + 1, dtype=np.int64)
+    with detail.open("rb") as stream:
+        stream.seek(int(edges[0]) * 2)
+        samples = np.frombuffer(stream.read(int(edges[-1] - edges[0] + 1) * 2), dtype="<u2")
+    edges -= edges[0]
+    peaks = [int(samples[a:max(a + 1, b)].max(initial=0)) for a, b in zip(edges, edges[1:])]
     top = max(peaks) or 1
     return [round(peak / top, 3) for peak in peaks]
-
-
-def compute_waveform(src: str | Path, buckets: int = 480) -> list[float]:
-    proc = subprocess.run(
-        [config.FFMPEG, "-hide_banner", "-nostdin", "-v", "error", "-i", str(src), "-vn", "-map", "0:a:0",
-         "-ac", "1", "-ar", "4000", "-f", "f32le", "-"],
-        capture_output=True,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        timeout=300,
-    )
-    if proc.returncode != 0 or not proc.stdout:
-        return [0.0] * buckets
-    samples = np.frombuffer(proc.stdout, dtype="<f4")
-    if samples.size == 0:
-        return [0.0] * buckets
-    edges = np.linspace(0, samples.size, buckets + 1, dtype=int)
-    peaks = np.zeros(buckets, dtype=np.float32)
-    for i in range(buckets):
-        a, b = edges[i], edges[i + 1]
-        if b > a:
-            peaks[i] = float(np.max(np.abs(samples[a:b])))
-    top = float(peaks.max()) or 1.0
-    return [round(float(v / top), 3) for v in peaks]
-
-
-def fit_tempo(in_wav: str | Path, out_wav: str | Path, tempo: float, max_duration: float) -> Path:
-    """Pitch-preserving time fit (FFmpeg atempo) and hard trim to the slot length."""
-    in_wav, out_wav = Path(in_wav), Path(out_wav)
-    out_wav.parent.mkdir(parents=True, exist_ok=True)
-    if abs(tempo - 1.0) < 1e-4:
-        shutil.copyfile(in_wav, out_wav)
-        return out_wav
-    ffmpeg(
-        ["-i", str(in_wav), "-af", f"atempo={tempo:.5f},atrim=0:{max_duration:.4f},asetpts=PTS-STARTPTS",
-         "-ar", str(SAMPLE_RATE), "-ac", "2", "-c:a", "pcm_s16le", str(out_wav)]
-    )
-    return out_wav
 
 
 def measure_loudness(path: str | Path) -> dict:
     """EBU R128 integrated loudness and true peak using FFmpeg's ebur128 filter."""
     proc = run(
-        [config.FFMPEG, "-hide_banner", "-nostdin", "-i", str(path), "-vn", "-map", "0:a:0",
-         "-af", "ebur128=peak=true:framelog=verbose", "-f", "null", "-"],
+        [config.FFMPEG, "-hide_banner", "-nostdin", "-i", str(path), "-vn",
+         "-filter_complex",
+         "[0:a:0]asplit[levels][clock];[levels]ebur128=peak=true:framelog=verbose[out];"
+         "[clock]asetpts='gt(abs(T-N/SR),0.05)',aselect='eq(pts,1)*isnan(prev_selected_n)',ashowinfo,anullsink",
+         "-map", "[out]", "-f", "null", "-"],
         check=False,
     )
     text = proc.stderr.decode("utf-8", errors="replace")
     summary = text[text.rfind("Summary:"):] if "Summary:" in text else text
     out: dict = {}
+    if proc.returncode == 0:
+        out["clock_gap"] = "Parsed_ashowinfo_" in text
     m = re.search(r"Integrated loudness:\s*I:\s*(-?[\d.]+)\s*LUFS", summary)
     if m:
         out["integrated_lufs"] = float(m.group(1))

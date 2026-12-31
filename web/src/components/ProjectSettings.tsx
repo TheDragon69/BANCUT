@@ -15,8 +15,6 @@ export default function ProjectSettings({ project, onSave, onDelete }: Props) {
   const [description, setDescription] = useState(project.description);
   const [tags, setTags] = useState(project.tags.join(', '));
   const [languageHint, setLanguageHint] = useState(project.language_hint);
-  const [defaultCleanAction, setDefaultCleanAction] = useState(project.default_clean_action === 'keep' ? 'mute' : project.default_clean_action);
-  const [provider, setProvider] = useState(project.tts_provider);
   const [targetLufs, setTargetLufs] = useState(String(project.target_lufs));
   const [maxTruePeak, setMaxTruePeak] = useState(String(project.max_true_peak));
   const [saving, setSaving] = useState(false);
@@ -42,8 +40,6 @@ export default function ProjectSettings({ project, onSave, onDelete }: Props) {
       description,
       tags: parseList(tags),
       language_hint: languageHint,
-      default_clean_action: defaultCleanAction,
-      tts_provider: provider,
       target_lufs: lufs,
       max_true_peak: peak,
     });
@@ -85,26 +81,6 @@ export default function ProjectSettings({ project, onSave, onDelete }: Props) {
             </select>
           </label>
           <label className="field">
-            <span className="field-label">{t('settings.defaultCleanAction')}</span>
-            <select
-              value={defaultCleanAction}
-              onChange={(e) => setDefaultCleanAction(e.target.value as typeof defaultCleanAction)}
-            >
-              <option value="bleep">{t('action.bleep')}</option>
-              <option value="mute">{t('action.mute')}</option>
-              <option value="substitute">{t('action.substitute')}</option>
-            </select>
-          </label>
-          <label className="field">
-            <span className="field-label">{t('settings.speechProvider')}</span>
-            <select value={provider} onChange={(e) => setProvider(e.target.value as Project['tts_provider'])}>
-              <option value="auto">{t('settings.providerAuto')}</option>
-              <option value="sapi">{t('settings.providerSapi')}</option>
-              <option value="edge">{t('settings.providerEdge')}</option>
-              <option value="placeholder">{t('settings.providerPlaceholder')}</option>
-            </select>
-          </label>
-          <label className="field">
             <span className="field-label">{t('settings.targetLufs')}</span>
             <input type="number" step="0.5" min="-30" max="-5" value={targetLufs} onChange={(e) => setTargetLufs(e.target.value)} />
           </label>
@@ -115,7 +91,7 @@ export default function ProjectSettings({ project, onSave, onDelete }: Props) {
         </div>
         {localError && <div className="inline-error">{localError}</div>}
         <div className="form-actions">
-          <button type="button" className="btn primary" disabled={saving} onClick={save}>
+          <button type="button" className="btn primary" disabled={saving || project.status === 'analyzing' || project.status === 'rendering'} onClick={save}>
             {saving ? t('common.saving') : t('settings.save')}
           </button>
           {saved && <span className="text-pass small-text">{t('settings.saved')}</span>}

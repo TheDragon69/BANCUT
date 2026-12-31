@@ -1,4 +1,5 @@
 """Run one local API for the lifetime of the desktop window."""
+import asyncio
 import os
 import socket
 import subprocess
@@ -43,7 +44,16 @@ def studio():
         else:
             raise RuntimeError("Ports 8000-8009 are busy.")
         server = uvicorn.Server(uvicorn.Config("app.main:app", host=HOST, port=port, access_log=False))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+
+        def serve() -> None:
+            if sys.platform == "win32":
+                # Rapid WebView range-request resets can strand Proactor transports at shutdown.
+                with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+                    runner.run(server.serve(sockets=[listener]))
+            else:
+                server.run(sockets=[listener])
+
+        thread = threading.Thread(target=serve, daemon=True)
         thread.start()
         try:
             while not server.started:

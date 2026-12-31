@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field, model_validator
 
 Language = Literal["ru", "en"]
-SlotAction = Literal["keep", "mute", "bleep", "substitute", "dub", "insert"]
-CleanAction = Literal["keep", "mute", "bleep", "substitute"]
+SlotAction = Literal["keep", "mute"]
+CleanAction = Literal["mute"]
 Variant = Literal["edited", "clean", "adult"]
 Quality = Literal["draft", "final"]
 Container = Literal["mp4", "mov", "webm"]
@@ -60,46 +60,7 @@ class Detection(BaseModel):
     cue_id: int | None = None
     speaker: str | None = None
     reason: str = ""
-    suggested_clean: str = ""
     needs_review: bool = False
-
-
-class PhraseCandidate(BaseModel):
-    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
-
-    text: str
-    syllables: int
-    intensity: int = Field(ge=1, le=4)
-    register_: str = Field(default="neutral", alias="register")
-    est_duration: float
-    fit_score: float = Field(ge=0, le=1)
-    tags: list[str] = Field(default_factory=list)
-    source: str = "phrase_bank"
-
-
-class FitTake(BaseModel):
-    rate_pct: int
-    raw_duration: float
-    tempo: float
-    status: Literal["natural", "fitted", "short", "too_long"]
-    penalty: float
-    cache_hit: bool = False
-
-
-class FitInfo(BaseModel):
-    text: str
-    provider: str
-    voice_id: str
-    slot_duration: float
-    natural_duration: float
-    tempo: float
-    status: Literal["natural", "fitted", "short", "too_long"]
-    overflow: float = 0.0
-    chosen_rate_pct: int = 0
-    first_candidate_fit: bool = False
-    cache_hits: int = 0
-    takes: list[FitTake] = Field(default_factory=list)
-    audio_file: str = ""
 
 
 class Slot(BaseModel):
@@ -115,15 +76,19 @@ class Slot(BaseModel):
     detection_ids: list[str] = Field(default_factory=list)
     source: str = "transcript"
     action: SlotAction = "keep"
-    clean_action: CleanAction = "bleep"
-    clean_text: str = ""
-    dub_text: str = ""
-    voice_id: str | None = None
+    clean_action: CleanAction = "mute"
     approved: bool = False
     notes: str = ""
     manual: bool = False
-    candidates: list[PhraseCandidate] = Field(default_factory=list)
-    fit: FitInfo | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_actions(cls, data):
+        if isinstance(data, dict):
+            data = dict(data, clean_action="mute")
+            if data.get("action") in ("dub", "bleep", "substitute", "insert"):
+                data["action"] = "keep" if data.get("action") == "insert" and data.get("manual") else "mute"
+        return data
 
     @property
     def duration(self) -> float:
@@ -134,7 +99,7 @@ class Job(BaseModel):
     id: str
     project_id: str | None = None
     type: str
-    status: Literal["queued", "running", "done", "failed"] = "queued"
+    status: Literal["queued", "running", "done", "failed", "paused", "cancelled"] = "queued"
     progress: float = 0.0
     message: str = ""
     result: dict | None = None
@@ -183,7 +148,6 @@ class RenderRecord(BaseModel):
     progress: float = 0.0
     message: str = ""
     error: str | None = None
-    provider: str | None = None
     plan_hash: str | None = None
     export_filename: str | None = None
     outputs: RenderOutputs = Field(default_factory=RenderOutputs)
@@ -198,19 +162,18 @@ class Project(BaseModel):
     title: str
     description: str = ""
     tags: list[str] = Field(default_factory=list)
-    mode: Literal["annotate", "dub", "clean"] = "annotate"
+    mode: Literal["annotate", "clean"] = "annotate"
     language_hint: Literal["auto", "ru", "en"] = "auto"
     source_filename: str
     source_path: str
     media: MediaInfo | None = None
-    status: Literal["uploaded", "analyzing", "review", "rendering", "rendered", "failed"] = "uploaded"
+    status: Literal["uploaded", "analyzing", "review", "rendering", "rendered", "failed", "paused"] = "uploaded"
     detections: list[Detection] = Field(default_factory=list)
     slots: list[Slot] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     analysis: dict | None = None
     transcript_filename: str | None = None
-    default_clean_action: CleanAction = "bleep"
-    tts_provider: Literal["auto", "sapi", "edge", "placeholder"] = "auto"
+    default_clean_action: CleanAction = "mute"
     approved: bool = False
     approved_by: str | None = None
     approved_at: str | None = None
@@ -223,6 +186,15 @@ class Project(BaseModel):
     renders: list[RenderRecord] = Field(default_factory=list)
     created_at: str
     updated_at: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_defaults(cls, data):
+        if isinstance(data, dict):
+            data = dict(data, default_clean_action="mute")
+            if data.get("mode") == "dub":
+                data["mode"] = "clean"
+        return data
 
 
 class ProjectSummary(BaseModel):
@@ -239,36 +211,6 @@ class ProjectSummary(BaseModel):
     has_video: bool
     created_at: str
     updated_at: str
-
-
-class Voice(BaseModel):
-    id: str
-    display_name: str
-    provider: Literal["sapi", "edge", "placeholder", "custom"]
-    provider_voice: str
-    language: Language
-    gender: Literal["male", "female", "neutral"] = "female"
-    style: str = "neutral"
-    description: str = ""
-    requires_consent: bool = False
-    builtin: bool = True
-    available: bool = True
-    quality: Literal["draft", "final", "both"] = "both"
-    license: str = ""
-    consent_valid: bool | None = None
-
-
-class Consent(BaseModel):
-    id: str
-    voice_id: str
-    signer: str
-    subject: str
-    scope: str
-    evidence: str = ""
-    signed_at: str
-    expires_at: str | None = None
-    notes: str = ""
-    created_at: str
 
 
 class PreflightItem(BaseModel):

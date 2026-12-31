@@ -1,3 +1,3 @@
-"""BANCUT — profanity-aware dubbing and clean-version studio."""
+"""BANCUT — profanity detection and gradual muting."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

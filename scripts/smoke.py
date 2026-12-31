@@ -5,11 +5,10 @@ Generates a synthetic 8-second clip + RU/EN SRT, uploads it through the real HTT
 configures an edited + clean + adult plan, renders all three variants.
 
     python scripts/smoke.py
-    python scripts/smoke.py --provider placeholder --quality final --keep
+    python scripts/smoke.py --quality final --keep
     python scripts/smoke.py --video my_clip.mp4
 
-Exit code 0 means every stage passed. By default the placeholder tone voice is used so the
-run is deterministic and works offline; pass --provider sapi/auto to exercise a real engine.
+Exit code 0 means every stage passed.
 """
 
 from __future__ import annotations
@@ -77,9 +76,7 @@ def run(args: argparse.Namespace) -> int:
             srt = demo_srt(8.0)
 
         health = client.get("/api/health")
-        print(f"health: {health.status_code} · providers: " + ", ".join(
-            f"{name}={'up' if info.get('available') else 'down'}" for name, info in health.json()["providers"].items()
-        ) + f" · asr={'on' if health.json()['asr']['available'] else 'off'}")
+        print(f"health: {health.status_code} · asr={health.json()['asr']['available']}")
 
         # ---- upload + analyse
         res = client.post(
@@ -88,7 +85,7 @@ def run(args: argparse.Namespace) -> int:
                 "file": (video.name, video.read_bytes(), "video/mp4"),
                 "transcript": ("captions.srt", srt.encode("utf-8"), "text/plain"),
             },
-            data={"title": "BANCUT smoke", "mode": "dub", "language_hint": "en"},
+            data={"title": "BANCUT smoke", "mode": "clean", "language_hint": "en"},
         )
         if res.status_code != 201:
             print(f"FAIL create project: {res.status_code} {res.text[:500]}")
@@ -103,29 +100,8 @@ def run(args: argparse.Namespace) -> int:
         print(f"analyze: {len(project['detections'])} detection(s), {len(project['slots'])} slot(s), "
               f"{project['analysis']['total_ms']:.0f} ms · warnings={project['warnings']}")
 
-        # ---- configure plan: dub + substitute + bleep
-        res = client.patch(
-            f"/api/projects/{pid}",
-            json={
-                "title": "Smoke demo",
-                "tts_provider": args.provider,
-            },
-        )
-        if res.status_code != 200:
-            problems.append(f"patch project failed: {res.status_code} {res.text[:300]}")
-            return 1
-        project = res.json()
-        s_en = _slot(project, "fucking")
-        s_two = _slot(project, "bitch")
-        s_ru = _slot(project, "хуйня")
-        for slot_id, patch in (
-            (s_en["id"], {"action": "dub", "dub_text": "really", "clean_action": "substitute", "clean_text": "fudge"}),
-            (s_two["id"], {"clean_action": "bleep"}),
-            (s_ru["id"], {"clean_action": "substitute", "clean_text": "ерунда"}),
-        ):
-            res = client.patch(f"/api/projects/{pid}/slots/{slot_id}", json=patch)
-            if res.status_code != 200:
-                problems.append(f"patch slot {slot_id} failed: {res.status_code} {res.text[:300]}")
+        slot_id = _slot(project, "fucking")["id"]
+        client.patch(f"/api/projects/{pid}/slots/{slot_id}", json={"action": "mute"}).raise_for_status()
 
         # ---- render all three variants
         renders: dict[str, dict] = {}
@@ -172,13 +148,13 @@ def run(args: argparse.Namespace) -> int:
         if "edited" in renders:
             ed = renders["edited"]
             dl = client.get(f"/api/projects/{pid}/renders/{ed['id']}/download/srt")
-            if dl.status_code != 200 or "really" not in dl.text:
-                problems.append("edited captions do not contain the dubbed replacement")
-            if any(not ed["outputs"].get(k) for k in ("mix", "stem_original", "stem_inserts")):
+            if dl.status_code != 200 or "fucking" in dl.text.lower() or "bitch" not in dl.text.lower():
+                problems.append("edited captions must omit only the selected word")
+            if any(not ed["outputs"].get(k) for k in ("mix", "stem_original")):
                 problems.append("edited render is missing audio stems or mix")
         if "adult" in renders:
             ad = renders["adult"]
-            if any(ad["outputs"].get(k) for k in ("mix", "stem_original", "stem_inserts")):
+            if any(ad["outputs"].get(k) for k in ("mix", "stem_original")):
                 problems.append("adult render should not contain edited audio outputs")
             dl = client.get(f"/api/projects/{pid}/renders/{ad['id']}/download/srt")
             if dl.status_code != 200 or "fucking" not in dl.text.lower():
@@ -212,8 +188,6 @@ def run(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="BANCUT end-to-end smoke test.")
     parser.add_argument("--data-dir", default=None, help="Use this data directory (kept after the run).")
-    parser.add_argument("--provider", choices=["placeholder", "sapi", "auto"], default="placeholder",
-                        help="TTS provider for the plan (default: placeholder, offline-safe).")
     parser.add_argument("--quality", choices=["draft", "final"], default="final", help="Render quality (default: final).")
     parser.add_argument("--video", default=None, help="Use an existing video instead of generating a demo clip.")
     parser.add_argument("--keep", action="store_true", help="Keep the temporary data directory and demo clip.")

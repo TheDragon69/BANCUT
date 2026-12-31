@@ -1,4 +1,4 @@
-"""Back-ASR helper logic that works without the optional faster-whisper package."""
+"""Recognition helper logic that works without the optional faster-whisper package."""
 
 from __future__ import annotations
 
@@ -7,27 +7,6 @@ from types import SimpleNamespace
 import pytest
 
 from app import asr
-
-
-def test_normalize_words_strips_punctuation_and_folds_case_and_yo():
-    assert asr.normalize_words("Hello, WORLD! Ёлка's don’t stop.") == [
-        "hello",
-        "world",
-        "елка's",
-        "don't",
-        "stop",
-    ]
-    assert asr.normalize_words("") == []
-
-
-def test_word_recall_multiset_semantics():
-    assert asr.word_recall("Fudge this!", "fudge this") == 1.0
-    assert asr.word_recall("", "") == 1.0
-    assert asr.word_recall("one two three", "one three") == 0.6667
-    assert asr.word_recall("no no", "no") == 0.5
-    assert asr.word_recall("no", "no no") == 1.0
-    assert asr.word_recall("Ёбаный", "ебаный") == 1.0
-    assert asr.word_recall("hello", "") == 0.0
 
 
 def test_model_name_environment_override(monkeypatch):

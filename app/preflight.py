@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from . import db, profanity, tts as tts_mod
-from .models import Consent, PreflightItem, PreflightReport, Project
-from .planner import tts_slots, variant_overlaps
+from . import ffmpeg, profanity
+from .models import PreflightItem, PreflightReport, Project
+from .planner import variant_overlaps
 
 _ALL_VARIANTS = ["edited", "clean", "adult"]
 
@@ -65,9 +65,16 @@ def run_preflight(project: Project, *, source_available: bool = True) -> Preflig
 
     # Do not publish unanalysed audio or a plan that missed a detection.
     covered = {det_id for slot in project.slots if not slot.manual for det_id in slot.detection_ids}
-    complete = project.status not in {"uploaded", "analyzing", "failed"} and all(
+    complete = project.status not in {"uploaded", "analyzing", "failed", "paused"} and all(
         detection.id in covered for detection in project.detections
     )
+    analysis = project.analysis or {}
+    if analysis.get("transcript_source") == "asr" and analysis.get("clock_version") != ffmpeg.CLOCK_VERSION:
+        items.append(PreflightItem(
+            id="audio_clock", label="Audio timeline", status="fail",
+            detail="Run analysis again to align the transcript with the video clock.",
+            variants=["clean", "edited"],
+        ))
     items.append(PreflightItem(
         id="clean_plan", label="Speech cleanup", status="pass" if complete else "fail",
         detail="All detections are covered." if complete else "Run analysis again before rendering.",
@@ -76,9 +83,8 @@ def run_preflight(project: Project, *, source_available: bool = True) -> Preflig
 
     # Legacy API clients may have edits that do not participate in a clean export.
     # Share identical checks, but scope failures to the output that uses the edit.
-    consents = db.list_consents()
     for variant in ("edited", "clean"):
-        for check in _edit_checks(project, variant, consents):
+        for check in _edit_checks(project, variant):
             same = next((i for i in items if i.id == check.id and i.status == check.status
                          and i.detail == check.detail), None)
             if same:
@@ -109,7 +115,7 @@ def run_preflight(project: Project, *, source_available: bool = True) -> Preflig
     )
 
 
-def _edit_checks(project: Project, variant: str, consents: list[Consent]) -> list[PreflightItem]:
+def _edit_checks(project: Project, variant: str) -> list[PreflightItem]:
     overlaps = variant_overlaps(project, variant)
     checks = [PreflightItem(
         id="timing", label="Audio timing", status="fail" if overlaps else "pass",
@@ -117,46 +123,4 @@ def _edit_checks(project: Project, variant: str, consents: list[Consent]) -> lis
         if overlaps else "Every edited span has its own time window.",
         variants=[variant],
     )]
-
-    speech = tts_slots(project, variant)
-    missing = [slot.id for slot, text, _ in speech if not text]
-    if missing:
-        checks.append(PreflightItem(
-            id="replacement_text", label="Replacement text", status="fail",
-            detail="Missing text for spans: " + ", ".join(missing), variants=[variant],
-        ))
-
-    failures = []
-    for slot, text, _ in speech:
-        if not slot.voice_id or not text:
-            continue
-        voice = tts_mod.get_voice(slot.voice_id)
-        if not voice:
-            failures.append(f"{slot.id}: voice '{slot.voice_id}' not found")
-        elif not voice.available:
-            failures.append(f"{slot.id}: voice '{voice.display_name}' is not available on this machine")
-        elif voice.requires_consent and not tts_mod.voice_has_valid_consent(voice.id, consents):
-            failures.append(f"{slot.id}: voice '{voice.display_name}' has no valid consent record")
-    checks.append(PreflightItem(
-        id="consent", label="Voice consent", status="fail" if failures else "pass",
-        detail="; ".join(failures) or "All selected voices are available and any consent-restricted voice has a valid record.",
-        variants=[variant],
-    ))
-
-    status = "pass"
-    detail = "No synthesized speech required by the current plan."
-    if speech:
-        try:
-            provider = tts_mod.resolve_provider(project)
-            if provider == "placeholder":
-                status = "warn"
-                detail = "No real TTS engine is available; the placeholder tone voice will be used."
-            else:
-                detail = f"Provider '{provider}' is available."
-        except Exception as exc:
-            status = "fail"
-            detail = str(exc)
-    checks.append(PreflightItem(
-        id="tts_provider", label="Speech provider", status=status, detail=detail, variants=[variant],
-    ))
     return checks

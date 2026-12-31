@@ -1,6 +1,6 @@
 export type Language = 'ru' | 'en';
-export type SlotAction = 'keep' | 'mute' | 'bleep' | 'substitute' | 'dub' | 'insert';
-export type CleanAction = 'keep' | 'mute' | 'bleep' | 'substitute';
+export type SlotAction = 'keep' | 'mute';
+export type CleanAction = 'mute';
 export type Variant = 'edited' | 'clean' | 'adult';
 export type Quality = 'draft' | 'final';
 export type Container = 'mp4' | 'mov' | 'webm';
@@ -52,44 +52,7 @@ export interface Detection {
   cue_id: number | null;
   speaker: string | null;
   reason: string;
-  suggested_clean: string;
   needs_review: boolean;
-}
-
-export interface PhraseCandidate {
-  text: string;
-  syllables: number;
-  intensity: number;
-  register: string;
-  est_duration: number;
-  fit_score: number;
-  tags: string[];
-  source: string;
-}
-
-export interface FitTake {
-  rate_pct: number;
-  raw_duration: number;
-  tempo: number;
-  status: 'natural' | 'fitted' | 'short' | 'too_long';
-  penalty: number;
-  cache_hit: boolean;
-}
-
-export interface FitInfo {
-  text: string;
-  provider: string;
-  voice_id: string;
-  slot_duration: number;
-  natural_duration: number;
-  tempo: number;
-  status: 'natural' | 'fitted' | 'short' | 'too_long';
-  overflow: number;
-  chosen_rate_pct: number;
-  first_candidate_fit: boolean;
-  cache_hits: number;
-  takes: FitTake[];
-  audio_file: string;
 }
 
 export interface Slot {
@@ -106,21 +69,16 @@ export interface Slot {
   source: string;
   action: SlotAction;
   clean_action: CleanAction;
-  clean_text: string;
-  dub_text: string;
-  voice_id: string | null;
   approved: boolean;
   notes: string;
   manual: boolean;
-  candidates: PhraseCandidate[];
-  fit: FitInfo | null;
 }
 
 export interface Job {
   id: string;
   project_id: string | null;
   type: string;
-  status: 'queued' | 'running' | 'done' | 'failed';
+  status: 'queued' | 'running' | 'done' | 'failed' | 'paused' | 'cancelled';
   progress: number;
   message: string;
   result: Record<string, unknown> | null;
@@ -169,7 +127,6 @@ export interface RenderRecord {
   progress: number;
   message: string;
   error: string | null;
-  provider: string | null;
   plan_hash: string | null;
   export_filename: string | null;
   outputs: RenderOutputs;
@@ -205,19 +162,19 @@ export interface Project {
   title: string;
   description: string;
   tags: string[];
-  mode: 'annotate' | 'dub' | 'clean';
+  mode: 'annotate' | 'clean';
   language_hint: 'auto' | 'ru' | 'en';
   source_filename: string;
   source_path: string;
   media: MediaInfo | null;
-  status: 'uploaded' | 'analyzing' | 'review' | 'rendering' | 'rendered' | 'failed';
+  status: 'uploaded' | 'analyzing' | 'review' | 'rendering' | 'rendered' | 'failed' | 'paused';
+  resumable: boolean;
   detections: Detection[];
   slots: Slot[];
   warnings: string[];
   analysis: Record<string, unknown> | null;
   transcript_filename: string | null;
   default_clean_action: CleanAction;
-  tts_provider: 'auto' | 'sapi' | 'edge' | 'placeholder';
   approved: boolean;
   approved_by: string | null;
   approved_at: string | null;
@@ -253,57 +210,20 @@ export interface ProjectSummary {
   updated_at: string;
 }
 
-export interface Voice {
-  id: string;
-  display_name: string;
-  provider: 'sapi' | 'edge' | 'placeholder' | 'custom';
-  provider_voice: string;
-  language: Language;
-  gender: 'male' | 'female' | 'neutral';
-  style: string;
-  description: string;
-  requires_consent: boolean;
-  builtin: boolean;
-  available: boolean;
-  quality: 'draft' | 'final' | 'both';
-  license: string;
-  consent_valid: boolean | null;
-}
-
-export interface Consent {
-  id: string;
-  voice_id: string;
-  signer: string;
-  subject: string;
-  scope: string;
-  evidence: string;
-  signed_at: string;
-  expires_at: string | null;
-  notes: string;
-  created_at: string;
-}
-
 export interface Health {
   status: string;
   version: string;
   python: string;
   ffmpeg: string;
-  providers: Record<string, { available: boolean; note?: string; installed_voices?: string[] }>;
   asr: { available: boolean; model: string; note: string };
   pipeline: string[];
   cache: CacheStats;
-  voices: Voice[];
 }
 
 export interface CacheStats {
-  tts_entries: number;
-  tts_bytes: number;
   asr_entries: number;
   detect_entries: number;
   audio_entries: number;
-  tts_hits: number;
-  tts_misses: number;
-  tts_synthesized: number;
 }
 
 export interface Transcript {
@@ -321,17 +241,4 @@ export interface CaptionsPreview {
   srt: string;
   vtt: string;
   cue_count: number;
-}
-
-export interface PhrasebankEntry {
-  text: string;
-  syllables: number;
-  intensity: number;
-  register: string;
-  tags: string[];
-}
-
-export interface Phrasebank {
-  review_status: string;
-  languages: Record<string, PhrasebankEntry[]>;
 }

@@ -28,7 +28,6 @@ class LexEntry:
     regex: re.Pattern
     severity: int
     category: str
-    suggested_clean: str
     ambiguity: float
     note: str = ""
     context: str = ""
@@ -49,7 +48,6 @@ def _load_lexicon() -> tuple[dict[str, list[LexEntry]], int]:
                     regex=re.compile(item["pattern"], re.IGNORECASE),
                     severity=int(item["severity"]),
                     category=item.get("category", "profanity"),
-                    suggested_clean=item.get("suggested_clean", ""),
                     ambiguity=float(item.get("ambiguity", 0.05)),
                     note=item.get("note", ""),
                     context=item.get("context", ""),
@@ -227,7 +225,6 @@ def detect_words(
                 cue_id=word.cue_id,
                 speaker=word.speaker,
                 reason=reason,
-                suggested_clean=entry.suggested_clean,
                 needs_review=confidence < 0.6,
             )
         )
@@ -250,7 +247,6 @@ def scan_text(text: str) -> list[dict]:
                     "language": entry.language,
                     "severity": entry.severity,
                     "confidence": confidence,
-                    "suggested_clean": entry.suggested_clean,
                     "reason": reason,
                 }
             )

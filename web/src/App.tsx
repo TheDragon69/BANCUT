@@ -16,7 +16,7 @@ import PlayerPanel from './components/PlayerPanel';
 import ProjectSettings from './components/ProjectSettings';
 import RenderSide from './components/RenderSide';
 import TranscriptPanel from './components/TranscriptPanel';
-import { fmtBytes, fmtDuration, fmtNumber } from './util';
+import { fmtDuration, fmtNumber } from './util';
 
 type View = 'projects' | 'project';
 type ToastKind = 'error' | 'success' | 'info';
@@ -56,8 +56,7 @@ function ProjectView({
   const [job, setJob] = useState<Job | null>(initialJob);
   const [waveform, setWaveform] = useState<number[]>([]);
   const [waveformNonce, setWaveformNonce] = useState(0);
-  const [pendingAction, setPendingAction] = useState<string | null>(null);
-  const changingAction = pendingAction !== null;
+  const [stopping, setStopping] = useState(false);
   const [tab, setTab] = useState<ProjectTab>('review');
   const requestSeq = useRef(0);
 
@@ -101,17 +100,18 @@ function ProjectView({
   const jobStatus = job?.status ?? null;
 
   useEffect(() => {
-    if (!busy) return;
+    if (!busy) { setStopping(false); return; }
     let cancelled = false;
     let timer: number | null = null;
 
     const tick = async () => {
       const seqAtStart = requestSeq.current;
       try {
-        const jobIsTerminal = jobStatus === 'done' || jobStatus === 'failed';
+        const jobIsTerminal = jobStatus !== 'queued' && jobStatus !== 'running';
         // A project can contain thousands of slots and full QC reports.
         // Poll the small job record until it is time to refresh the plan.
-        const j = jobId && !jobIsTerminal ? await api.getJob(jobId) : null;
+        const j = jobId && !jobIsTerminal ? await api.getJob(jobId)
+          : (await api.listJobs(projectId)).find(item => item.status === 'queued' || item.status === 'running');
         if (cancelled) return;
         if (j && (j.status === 'queued' || j.status === 'running')) {
           setJob(j);
@@ -128,7 +128,9 @@ function ProjectView({
         if (j) {
           setJob(null);
           requestSeq.current += 1;
-          if (j.status === 'failed') {
+          if (j.status === 'paused' || j.status === 'cancelled') {
+            notify('info', [statusLabel(t, j.status)]);
+          } else if (j.status === 'failed') {
             notify('error', [localizeMessage(t, j.error) || localizeMessage(t, j.message) || t('project.jobFailed')]);
           } else {
             notify('success', [j.type === 'render'
@@ -275,24 +277,39 @@ function ProjectView({
         <button
           key={key}
           type="button"
-          disabled={changingAction}
           aria-pressed={tab === key}
           className={`project-tab ${tab === key ? 'active' : ''}`}
           onClick={() => setTab(key)}
         >
-          <Icon name={key === 'review' ? 'voices' : key} size={16} />{label}
+          <Icon name={key === 'review' ? 'waveform' : key} size={16} />{label}
         </button>
       ))}
     </div>
   );
 
+  const stop = async (command: 'pause' | 'cancel') => {
+    if (!job) return;
+    if (command === 'cancel' && !window.confirm(t('project.confirmCancel'))) return;
+    setStopping(true);
+    try {
+      await api.stopAnalysis(job.id, command);
+    } catch (error) {
+      setStopping(false);
+      notify('error', errorLines(error));
+    }
+  };
+
   const jobBanner = job && (job.status === 'queued' || job.status === 'running') && (
     <div className="job-banner" role="status">
       <div className="job-banner-head">
-        <Icon name="voices" />
+        <Icon name="waveform" />
         <strong>{job.type === 'render' ? t('project.jobRendering') : t('project.jobAnalyzing')}</strong>
         <span className="muted">{localizeMessage(t, job.message) || (job.status === 'queued' ? t('project.queued') : t('project.working'))}</span>
         <span className="spacer" />
+        {job.type === 'analyze' && (stopping ? <span>{t('project.stopping')}</span> : <>
+          <button type="button" className="btn small" onClick={() => void stop('pause')}>{t('player.pause')}</button>
+          <button type="button" className="btn small ghost" onClick={() => void stop('cancel')}>{t('common.cancel')}</button>
+        </>)}
         <span className="mono">{Math.round(job.progress * 100)}%</span>
       </div>
       <div className="progress-line">
@@ -327,13 +344,13 @@ function ProjectView({
           <button
             type="button"
             className="btn small ghost"
-            disabled={!project.source_url || busy || changingAction}
+            disabled={!project.source_url || busy}
             title={t('project.reanalyzeTitle')}
             onClick={() => void reanalyze()}
           >
-            {project.status === 'analyzing' ? t('project.reanalyzing') : t('project.reanalyze')}
+            {project.status === 'analyzing' ? t('project.reanalyzing') : (project.resumable || project.status === 'paused') ? t('project.resume') : t('project.reanalyze')}
           </button>
-          <button type="button" className="btn small ghost" onClick={() => void loadProject()} disabled={busy || changingAction}>
+          <button type="button" className="btn small ghost" onClick={() => void loadProject()} disabled={busy}>
             <Icon name="refresh" size={16} />{t('common.refresh')}
           </button>
         </div>
@@ -366,12 +383,6 @@ function ProjectView({
               project={project}
               activeJob={job}
               onRender={startRender}
-              pendingAction={pendingAction}
-              onChangeAction={async action => {
-                setPendingAction(action);
-                await patchProject({ default_clean_action: action });
-                setPendingAction(null);
-              }}
             />
           </aside>
         </div>
@@ -419,29 +430,16 @@ function HealthStrip({ health }: { health: Health | null }) {
       </div>
     );
   }
-  const sapi = health.providers.sapi;
-  const edge = health.providers.edge;
   const cache = health.cache;
   return (
     <div className="health-strip" title={`BANCUT ${health.version} · Python ${health.python}`}>
       <span className="pill subtle" title={health.ffmpeg}>
         {health.ffmpeg.split(' ').slice(0, 3).join(' ') || 'FFmpeg'}
       </span>
-      <span className={`pill ${sapi.available ? 'status-pass' : 'status-warn'}`} title={sapi.installed_voices?.join(', ') || t('health.noSapiVoices')}>
-        SAPI {sapi.available ? `(${sapi.installed_voices?.length ?? 0})` : t('health.off')}
-      </span>
-      <span className={`pill ${edge.available ? 'status-pass' : 'status-warn'}`} title={localizeMessage(t, edge.note)}>
-        Edge {edge.available ? t('health.edgeReady') : t('health.off')}
-      </span>
       <span className={`pill ${health.asr.available ? 'status-pass' : 'status-warn'}`} title={localizeMessage(t, health.asr.note)}>
         ASR {health.asr.available ? health.asr.model : t('health.off')}
       </span>
-      <span
-        className="pill subtle"
-        title={t('health.cacheTitle', { entries: cache.tts_entries, bytes: fmtBytes(cache.tts_bytes), hits: cache.tts_hits, misses: cache.tts_misses })}
-      >
-        {t('health.ttsCache', { entries: cache.tts_entries, hits: cache.tts_hits })}
-      </span>
+      <span className="pill subtle">{t('health.cached', { count: cache.asr_entries })}</span>
     </div>
   );
 }

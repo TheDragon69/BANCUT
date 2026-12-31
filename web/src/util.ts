@@ -1,10 +1,11 @@
 import { currentLang } from './i18n';
 
 export function fmtClock(seconds: number): string {
-  const s = Math.max(0, seconds);
-  const m = Math.floor(s / 60);
-  const rem = s - m * 60;
-  return `${String(m).padStart(2, '0')}:${rem.toFixed(2).padStart(5, '0')}`;
+  const cs = Math.round(Math.max(0, seconds) * 100);
+  const h = Math.floor(cs / 360000);
+  const m = Math.floor(cs / 6000) % 60;
+  const rem = (cs % 6000) / 100;
+  return `${h ? h + ':' : ''}${String(m).padStart(2, '0')}:${rem.toFixed(2).padStart(5, '0')}`;
 }
 
 export function fmtDuration(seconds: number): string {
@@ -58,6 +59,6 @@ export function parseList(text: string): string[] {
 
 export function niceStep(span: number): number {
   const raw = span / 8;
-  const candidates = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
+  const candidates = [.2, .5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
   return candidates.find((c) => c >= raw) ?? Math.ceil(raw);
 }

@@ -21,6 +21,22 @@ function pluralEn(n: number, one: string, many: string): string {
 
 const en = {
   'library.title': 'Recent projects',
+  'project.resume': 'Resume analysis',
+  'project.stopping': 'Stopping after this step…',
+  'project.confirmCancel': 'Cancel analysis and discard unfinished transcription progress?',
+  'status.paused': 'Paused',
+  'status.cancelled': 'Cancelled',
+  'health.cached': ({ count }) => `Cached transcripts · ${count}`,
+  'timeline.in': 'Zoom in',
+  'timeline.out': 'Zoom out',
+  'timeline.fit': 'Fit all',
+  'timeline.follow': 'Follow playhead',
+  'timeline.pan': 'Scroll timeline',
+  'timeline.cluster': ({ count, time }) => `Zoom to ${count} detections at ${time}`,
+  'pre.item.clock': 'Audio timeline',
+  'pre.realign': 'Run analysis again to align the transcript with the video clock.',
+  'job.interrupted': 'Interrupted by restart. Start a new export.',
+  'qc.clock': ({ mix, expected, gap }) => `Mix ${mix}s, analysis ${expected}s, output discontinuity: ${gap}.`,
   'library.delete': ({ name }) => `Delete project “${name}”`,
   'library.cleanup': 'Clear Cache',
   'library.confirmCleanup': 'Permanently delete ALL projects and clear the entire cache? This includes projects hidden by search, imported copies, transcripts, internal renders and reports. Original files and exports outside BANCUT will stay. This cannot be undone.',
@@ -43,6 +59,8 @@ const en = {
   'library.clear': 'Clear search',
   'health.system': 'System',
   'health.checking': 'Checking connection…',
+  'upload.checking': 'Checking video…',
+  'player.loading': 'Loading video…',
   'upload.drop': 'Drop a video here',
   'upload.release': 'Release to import',
   'upload.single': 'Choose one video at a time.',
@@ -59,8 +77,6 @@ const en = {
   'render.clean': 'Clean export',
   'project.source': 'Original audio',
   'nav.skip': 'Skip to content',
-  'pre.text.missing': "Missing text for spans: {ids}",
-  'pre.item.text': "Replacement text",
   'warn.noSpeech': "No speech detected in the video.",
   'job.transcribing': "Transcribing audio",
   'job.transcribingWindow': ({ device, index, total }) => `Transcribing audio · ${device} · ${index}/${total}`,
@@ -68,35 +84,20 @@ const en = {
   'upload.options': 'Import settings',
   'common.chooseFile': "Choose file",
   'common.noFile': "No file selected",
-  'voices.sapi_irina': "Offline Russian desktop voice. Fast, deterministic, good for drafts and final local renders.",
-  'voices.sapi_zira': "Offline US English desktop voice. Fast, deterministic, good for drafts and final local renders.",
-  'voices.edge_ru_dmitry': "Microsoft Edge neural voice. Natural male Russian voice; requires network access.",
-  'voices.edge_ru_svetlana': "Microsoft Edge neural voice. Natural Russian female voice; requires network access.",
-  'voices.edge_en_guy': "Microsoft Edge neural voice. Natural US English male voice; requires network access.",
-  'voices.edge_en_aria': "Microsoft Edge neural voice. Natural US English female voice; requires network access.",
-  'voices.edge_en_ryan': "Microsoft Edge neural voice. Natural British English male voice; requires network access.",
-  'voices.placeholder_tone': "Last-resort offline fallback that emits a short modulated tone. Used only when no real TTS provider is installed; every render using it is flagged in QC.",
   'pipeline.5': "mix + mux + QC",
-  'pipeline.4': "TTS + timing fit",
+  'pipeline.4': 'gradual mute',
   'pipeline.3': "profanity/context planner",
   'pipeline.2': "ASR + alignment",
   'pipeline.1': "VAD/chunking",
   'pipeline.0': "ingest",
-  'health.edgeOk': "edge-tts importable; network required.",
-  'health.edge': "Requires network access; offline-safe renders fall back to SAPI.",
   'health.asr': "Local speech recognition with faster-whisper.",
-  'voices.starter': "Starter bank — native-speaker review and per-voice auditions are still required before production use.",
-  'voices.phraseMeta': "{syllables} syl · I{intensity}",
-  'voices.intensity': "Intensity {intensity} · {register} · {tags}",
   // ---------------------------------------------------------------- shell / nav
   'app.documentTitle': 'BANCUT — speech cleanup',
   'app.brandSub': 'Speech cleanup · RU / EN',
   'nav.mainAria': 'Main sections',
   'nav.projects': 'Projects',
-  'nav.voices': 'Voices',
   'heading.projects': 'Projects',
   'heading.project': 'Review & render',
-  'heading.voices': 'Voices & consent',
   'lang.groupLabel': 'Interface language',
   'lang.enTitle': 'English interface',
   'lang.ruTitle': 'Russian interface',
@@ -138,14 +139,6 @@ const en = {
   'status.fail': 'fail',
   'status.skipped': 'skipped',
   'action.mute': 'Gradual mute',
-  'action.bleep': 'Bleep',
-  'action.substitute': 'Substitute',
-  'gender.female': 'Female',
-  'gender.male': 'Male',
-  'gender.neutral': 'Neutral',
-  'vquality.draft': 'draft',
-  'vquality.final': 'final',
-  'vquality.both': 'draft+final',
 
   // ---------------------------------------------------------------- upload + projects
   'upload.heading': 'New project',
@@ -200,18 +193,8 @@ const en = {
 
   // ---------------------------------------------------------------- health strip
   'health.apiUnreachable': 'API unreachable',
-  'health.noSapiVoices': 'No SAPI voices installed',
-  'health.sapiOff': 'off',
-  'health.edgeReady': 'ready',
   'health.off': 'off',
-  'health.cacheTitle': ({ entries, bytes, hits, misses }) =>
-    `TTS cache: ${entries} takes (${bytes}), ${hits} hits / ${misses} misses`,
-  'health.ttsCache': ({ entries, hits }) => `TTS cache ${entries} · ${hits} hits`,
 
-  // ---------------------------------------------------------------- voices intro
-  'voicesIntro.before': 'Licensed synthetic voices are the default. Any voice marked ',
-  'voicesIntro.em': 'consent required',
-  'voicesIntro.after': " requires a valid consent record before synthesis.",
 
   // ---------------------------------------------------------------- preflight
 
@@ -225,27 +208,12 @@ const en = {
   'pre.timing.conflict': 'Overlapping audio edits. Check the transcript timing and run analysis again.',
   'pre.clean.incomplete': 'Run analysis again before rendering.',
   'pre.item.timing': 'Audio timing',
-  'pre.item.consent': 'Voice consent',
-  'pre.item.tts_provider': 'Speech provider',
   'pre.item.captions': 'Captions source',
   'pre.metadata.flagged': ({ words }) =>
     `Flagged terms in metadata: ${words}. Clean metadata before publishing to broad feeds.`,
   'pre.metadata.emptyTitle': 'Title is empty.',
   'pre.metadata.ok': 'No flagged terms found in metadata.',
   'pre.timing.ok': 'Every edited span has its own time window.',
-  'pre.consent.notFound': ({ slot, voice }) => `${slot}: voice '${voice}' not found`,
-  'pre.consent.unavailable': ({ slot, voice }) =>
-    `${slot}: voice '${voice}' is not available on this machine`,
-  'pre.consent.noRecord': ({ slot, voice }) =>
-    `${slot}: voice '${voice}' has no valid consent record`,
-  'pre.consent.ok':
-    'All selected voices are available and any consent-restricted voice has a valid record.',
-  'pre.tts.placeholder':
-    'No real TTS engine is available; the placeholder tone voice will be used.',
-  'pre.tts.ok': ({ provider }) => `Provider '${provider}' is available.`,
-  'pre.tts.none': 'No synthesized speech required by the current plan.',
-  'pre.tts.errSapiNoVoices': 'SAPI provider selected but no Windows speech voices are installed.',
-  'pre.tts.errEdgeMissing': "Edge TTS provider selected but the 'edge-tts' package is not installed.",
   'pre.captions.ok': 'Transcript available for SRT/VTT captions.',
   'pre.captions.warn':
     'No transcript available: captions will only cover slots and may be empty.',
@@ -264,10 +232,8 @@ const en = {
   'metric.source_duration_s': 'Source duration (s)',
   'metric.output_duration_s': 'Output duration (s)',
   'metric.edited_spans': 'Edited spans',
-  'metric.tts_spans': 'Synthesized spans',
   'metric.render_time_s': 'Render time (s)',
   'metric.video_codec': 'Video codec',
-  'metric.back_asr_recall': 'Back-ASR word recall',
   'qcview.head': ({ overall }) => `QC ${overall}`,
   'render.failedDefault': 'Render failed.',
   'render.heading': 'Export',
@@ -298,21 +264,14 @@ const en = {
   'render.details': 'Captions, audio & quality report',
 
   // ---------------------------------------------------------------- runtime: QC checks (server-generated)
-  'qc.item.consent': 'Voice consent',
   'qc.item.video_copied': 'Video stream copied',
   'qc.item.loudness': 'Integrated loudness',
   'qc.item.true_peak': 'True peak',
   'qc.item.duration': 'Duration match',
   'qc.item.audio_stream': 'Audio stream preserved',
-  'qc.item.tts_fits': 'Speech fits slots',
-  'qc.item.first_candidate_fit': 'First-candidate fit rate',
-  'qc.item.tts_provider': 'Speech provider',
   'qc.item.clicks': 'Edit-boundary click check',
   'qc.item.captions': 'Captions',
   'qc.item.clean_captions': 'Clean captions',
-  'qc.item.back_asr': 'Back-ASR intelligibility check',
-  'qc.consent.fail': ({ voice }) => `Voice '${voice}' lacks a valid consent record.`,
-  'qc.consent.ok': 'No consent-restricted voice is used without a valid record.',
   'qc.video.ok': ({ codec, width, height, fps }) =>
     `Video stream matches source (${codec} ${width}x${height} @ ${fps}) and was muxed with -c:v copy.`,
   'qc.video.mismatch': ({ source, output }) =>
@@ -330,23 +289,11 @@ const en = {
   'qc.audio.copied': 'Original audio stream copied bit-for-bit.',
   'qc.audio.reencoded':
     'Source audio codec is not valid in the chosen container; audio was re-encoded for the adult master.',
-  'qc.tts.tooLong': ({ count, ids }) =>
-    `${count} ${pluralEn(Number(count), 'span', 'spans')} needed more than +10% speed-up and ${
-      Number(count) === 1 ? 'was' : 'were'
-    } trimmed: ${ids}. Pick a shorter phrase or extend the slot.`,
-  'qc.tts.ok': ({ count, fitted }) =>
-    `All ${count} synthesized ${pluralEn(Number(count), 'span', 'spans')} fit their slots (${fitted} via pitch-preserving stretch ≤ +10%).`,
-  'qc.tts.none': 'No synthesized speech.',
-  'qc.firstRate': ({ pct }) =>
-    `${pct}% of spans fit on the first (rate 0) take; target is ≥ 90%.`,
-  'qc.provider.placeholder':
-    'Placeholder tone voice was used for at least one span; assign a real TTS provider for distribution.',
-  'qc.provider.ok': ({ providers }) => `Synthesized with: ${providers}.`,
   'qc.clicks': ({ jump, threshold }) =>
     `Largest sample jump near edit boundaries: ${jump} (threshold ${threshold}).`,
   'qc.captions.none': 'No transcript or captionable spans; SRT/VTT files are empty.',
   'qc.captions.cleanWarn': ({ count, words }) =>
-    `${count} flagged ${pluralEn(Number(count), 'word', 'words')} remain in clean captions: ${words}. Check spans left as 'keep' or substituted text.`,
+    `${count} flagged ${pluralEn(Number(count), 'word', 'words')} remain in clean captions: ${words}. Check transcript timing.`,
   'qc.captions.cleanOk': ({ count }) =>
     `${count} ${pluralEn(Number(count), 'cue', 'cues')} written; no flagged words remain.`,
   'qc.captions.ok': ({ count, slots }) =>
@@ -355,14 +302,6 @@ const en = {
       'span',
       'spans',
     )} applied.`,
-  'qc.backasr.notInstalled':
-    'Speech recognition unavailable; automated word-recognition check was not run.',
-  'qc.backasr.summary': ({ mean, count, target }) =>
-    `Mean word recall ${mean}% across ${count} ${pluralEn(Number(count), 'span', 'spans')} (target ≥ ${target}%).`,
-  'qc.backasr.below': ({ misses }) =>
-    `Below target: ${misses}. Try a clearer voice or longer slot.`,
-  'qc.backasr.noAudio': 'No fitted span audio was available to check.',
-  'qc.backasr.error': ({ error }) => `Back-ASR check could not run: ${error}`,
 
   // ---------------------------------------------------------------- runtime: job messages + warnings
   'job.startingAnalysis': 'Starting analysis',
@@ -377,13 +316,6 @@ const en = {
   'job.detecting': 'Detecting RU/EN profanity',
   'job.planning': 'Planning edit slots',
   'job.preparingRender': 'Preparing render',
-  'job.synthesizing': ({ count, workers }) =>
-    `Synthesizing ${count} ${pluralEn(Number(count), 'span', 'spans')} with up to ${workers} ${pluralEn(
-      Number(workers),
-      'worker',
-      'workers',
-    )}`,
-  'job.synthesized': ({ slot, done, total }) => `Synthesized ${slot} (${done}/${total})`,
   'job.mixGraph': 'Building FFmpeg mix graph',
   'job.mixing': 'Mixing audio and muxing copied video',
   'job.copyingAdult': 'Copying original streams for adult master',
@@ -431,11 +363,6 @@ const en = {
   'settings.tagsPlaceholder': 'clip, interview, ru',
   'settings.langAuto': 'Auto (per script)',
   'settings.defaultCleanAction': 'Audio cleanup',
-  'settings.speechProvider': 'Speech provider',
-  'settings.providerAuto': 'Auto (best available)',
-  'settings.providerSapi': 'Windows SAPI (offline)',
-  'settings.providerEdge': 'Edge Neural (network)',
-  'settings.providerPlaceholder': 'Placeholder tone (QC-flagged)',
   'settings.targetLufs': 'Target loudness (LUFS)',
   'settings.maxTruePeak': 'Max true peak (dBTP)',
   'settings.errLufs': 'Target loudness must be between -30 and -5 LUFS.',
@@ -451,54 +378,6 @@ const en = {
   'settings.confirmDelete': ({ name }) =>
     `Delete project "${name}", its internal files and its unshared cache? This cannot be undone.`,
 
-  // ---------------------------------------------------------------- voices panel
-  'voices.catalog': 'Voice catalog',
-  'voices.addCustom': '+ Custom voice',
-  'voices.displayName': 'Display name',
-  'voices.displayNamePlaceholder': 'e.g. Studio voice RU',
-  'voices.providerVoice': 'Provider voice',
-  'voices.language': 'Language',
-  'voices.gender': 'Gender',
-  'voices.style': 'Style',
-  'voices.description': 'Description',
-  'voices.requiresConsent':
-    'Consent record required before synthesis (recommended for cloned / licensed voices)',
-  'voices.create': 'Create custom voice',
-  'voices.formHint':
-    'Custom voices map a friendly label onto an installed SAPI voice or an Edge neural voice. Default to licensed synthetic voices; a cloned voice of a real person needs an explicit, scoped consent record.',
-  'voices.available': 'available',
-  'voices.unavailable': 'unavailable',
-  'voices.custom': 'custom',
-  'voices.consentOk': 'consent ok',
-  'voices.consentRequired': 'consent required',
-  'voices.hideConsents': 'Hide consents',
-  'voices.consentsCount': ({ count }) => `Consents (${count})`,
-  'voices.empty': 'No voices reported by the API.',
-  'voices.consentHeading': ({ name }) => `Consent records — ${name}`,
-  'voices.noConsents': 'No consent records for this voice yet.',
-  'voices.signed': ({ date }) => `Signed ${date}`,
-  'voices.expires': ({ date }) => `expires ${date}`,
-  'voices.noExpiry': 'no expiry',
-  'voices.evidence': ({ evidence }) => `evidence: ${evidence}`,
-  'voices.signer': 'Signer',
-  'voices.subject': 'Subject (voice owner)',
-  'voices.scope': 'Scope',
-  'voices.scopePlaceholder': 'e.g. Dubbing for online distribution, 2026',
-  'voices.evidenceRef': 'Evidence reference',
-  'voices.evidencePlaceholder': 'Contract ID / file path',
-  'voices.signedDate': 'Signed date',
-  'voices.expiresOptional': 'Expires (optional)',
-  'voices.notes': 'Notes',
-  'voices.addConsent': 'Add consent record',
-  'voices.phrasebank': 'Phrase bank',
-  'voices.phrases': ({ count }) => `${count} ${pluralEn(Number(count), 'phrase', 'phrases')}`,
-  'voices.errVoiceRequired': 'Display name and provider voice are required.',
-  'voices.errConsentRequired': 'Signer, subject and scope are required for a consent record.',
-  'voices.confirmDeleteVoice': ({ name }) =>
-    `Delete custom voice "${name}" and its consent records?`,
-  'voices.confirmDeleteConsent':
-    'Delete this consent record? Renders using a consent-restricted voice will be blocked.',
-
   // ---------------------------------------------------------------- api client fallbacks
   'api.validationError': 'Validation error',
   'api.invalidValue': 'invalid value',
@@ -513,6 +392,22 @@ export type TFunction = (key: TranslationKey, vars?: Vars) => string;
 
 const ru: Record<TranslationKey, Entry> = {
   'library.title': 'Последние проекты',
+  'project.resume': 'Продолжить анализ',
+  'project.stopping': 'Остановка после текущего этапа…',
+  'project.confirmCancel': 'Отменить анализ и удалить промежуточные результаты распознавания?',
+  'status.paused': 'Пауза',
+  'status.cancelled': 'Отменено',
+  'health.cached': ({ count }) => `Расшифровок в кэше · ${count}`,
+  'timeline.in': 'Увеличить масштаб',
+  'timeline.out': 'Уменьшить масштаб',
+  'timeline.fit': 'Показать всё',
+  'timeline.follow': 'За курсором',
+  'timeline.pan': 'Прокрутка шкалы',
+  'timeline.cluster': ({ count, time }) => `Приблизить отметки у ${time} (всего ${count})`,
+  'pre.item.clock': 'Синхронизация аудио',
+  'pre.realign': 'Повторите анализ, чтобы синхронизировать расшифровку с видео.',
+  'job.interrupted': 'Экспорт прерван перезапуском. Запустите экспорт заново.',
+  'qc.clock': ({ mix, expected, gap }) => `Микс ${mix} с, анализ ${expected} с. Разрыв: ${gap === 'True' ? 'да' : gap === 'False' ? 'нет' : 'неизвестно'}.`,
   'library.delete': ({ name }) => `Удалить проект «${name}»`,
   'library.cleanup': 'Очистить кэш',
   'library.confirmCleanup': 'Удалить ВСЕ проекты и очистить весь кэш? Будут удалены даже скрытые поиском проекты, копии видео, расшифровки, внутренние рендеры и отчёты. Оригиналы и экспортированные файлы вне BANCUT сохранятся. Это действие необратимо.',
@@ -535,6 +430,8 @@ const ru: Record<TranslationKey, Entry> = {
   'library.clear': 'Сбросить поиск',
   'health.system': 'Система',
   'health.checking': 'Проверка соединения…',
+  'upload.checking': 'Проверяем видео…',
+  'player.loading': 'Загружаем видео…',
   'upload.drop': 'Перетащите видео сюда',
   'upload.release': 'Отпустите для импорта',
   'upload.single': 'Выберите один видеофайл.',
@@ -551,8 +448,6 @@ const ru: Record<TranslationKey, Entry> = {
   'render.clean': 'Экспорт без мата',
   'project.source': 'Исходный звук',
   'nav.skip': 'К содержимому',
-  'pre.text.missing': "Нет текста для фрагментов: {ids}",
-  'pre.item.text': "Текст замены",
   'warn.noSpeech': "В видео не обнаружена речь.",
   'job.transcribing': "Распознавание речи",
   'job.transcribingWindow': ({ device, index, total }) => `Распознавание речи · ${device} · ${index}/${total}`,
@@ -560,35 +455,20 @@ const ru: Record<TranslationKey, Entry> = {
   'upload.options': 'Настройки импорта',
   'common.chooseFile': "Выбрать файл",
   'common.noFile': "Файл не выбран",
-  'voices.sapi_irina': "Автономный русский голос Windows для черновой и финальной озвучки.",
-  'voices.sapi_zira': "Автономный американский голос Windows для черновой и финальной озвучки.",
-  'voices.edge_ru_dmitry': "Мужской голос Microsoft Edge на русском языке. Требуется интернет.",
-  'voices.edge_ru_svetlana': "Женский голос Microsoft Edge на русском языке. Требуется интернет.",
-  'voices.edge_en_guy': "Мужской голос Microsoft Edge на американском английском. Требуется интернет.",
-  'voices.edge_en_aria': "Женский голос Microsoft Edge на американском английском. Требуется интернет.",
-  'voices.edge_en_ryan': "Мужской голос Microsoft Edge на британском английском. Требуется интернет.",
-  'voices.placeholder_tone': "Если синтез речи недоступен, вместо голоса звучит короткий сигнал. В отчёте о качестве появится предупреждение.",
   'pipeline.5': "сведение, сборка и проверка",
-  'pipeline.4': "синтез и подгонка по времени",
+  'pipeline.4': 'плавное приглушение',
   'pipeline.3': "анализ лексики и контекста",
   'pipeline.2': "распознавание и синхронизация",
   'pipeline.1': "поиск речи и сегментация",
   'pipeline.0': "загрузка",
-  'health.edgeOk': "Модуль edge-tts доступен. Требуется интернет.",
-  'health.edge': "Требуется интернет. Для автономной обработки используется SAPI.",
   'health.asr': "Локальное распознавание речи с помощью faster-whisper.",
-  'voices.starter': "До начала работы носители языка должны проверить фразы, а редактор — прослушать их в исполнении каждого голоса.",
-  'voices.phraseMeta': "слогов: {syllables} · И{intensity}",
-  'voices.intensity': "Интенсивность {intensity} · {register} · {tags}",
   // ---------------------------------------------------------------- shell / nav
   'app.documentTitle': 'BANCUT — очистка речи',
   'app.brandSub': 'Очистка речи · RU / EN',
   'nav.mainAria': 'Основные разделы',
   'nav.projects': 'Проекты',
-  'nav.voices': 'Голоса',
   'heading.projects': 'Проекты',
   'heading.project': 'Проверка и рендер',
-  'heading.voices': 'Голоса и согласия',
   'lang.groupLabel': 'Язык интерфейса',
   'lang.enTitle': 'Английский язык интерфейса',
   'lang.ruTitle': 'Русский язык интерфейса',
@@ -630,14 +510,6 @@ const ru: Record<TranslationKey, Entry> = {
   'status.fail': 'ошибка',
   'status.skipped': 'пропущено',
   'action.mute': 'Плавное приглушение',
-  'action.bleep': 'Запикать',
-  'action.substitute': 'Заменить',
-  'gender.female': 'Женский',
-  'gender.male': 'Мужской',
-  'gender.neutral': 'Нейтральный',
-  'vquality.draft': 'черновик',
-  'vquality.final': 'финал',
-  'vquality.both': 'черновик+финал',
 
   // ---------------------------------------------------------------- upload + projects
   'upload.heading': 'Новый проект',
@@ -693,19 +565,8 @@ const ru: Record<TranslationKey, Entry> = {
 
   // ---------------------------------------------------------------- health strip
   'health.apiUnreachable': 'API недоступен',
-  'health.noSapiVoices': 'Голоса SAPI не установлены',
-  'health.sapiOff': 'нет',
-  'health.edgeReady': 'готово',
   'health.off': 'нет',
-  'health.cacheTitle': ({ entries, bytes, hits, misses }) =>
-    `Кэш TTS: ${entries} дублей (${bytes}), ${hits} попаданий / ${misses} промахов`,
-  'health.ttsCache': ({ entries, hits }) => `Кэш TTS ${entries} · ${hits} поп.`,
 
-  // ---------------------------------------------------------------- voices intro
-  'voicesIntro.before':
-    'По умолчанию используются лицензированные синтетические голоса. Любой голос с пометкой ',
-  'voicesIntro.em': 'требуется согласие',
-  'voicesIntro.after': " можно использовать только при наличии действующего согласия.",
 
   // ---------------------------------------------------------------- preflight
 
@@ -719,29 +580,12 @@ const ru: Record<TranslationKey, Entry> = {
   'pre.timing.conflict': 'Фрагменты пересекаются. Проверьте время в расшифровке и повторите анализ.',
   'pre.clean.incomplete': 'Повторите анализ перед рендером.',
   'pre.item.timing': 'Тайминг звука',
-  'pre.item.consent': 'Согласие на голос',
-  'pre.item.tts_provider': 'Провайдер речи',
   'pre.item.captions': 'Источник субтитров',
   'pre.metadata.flagged': ({ words }) =>
     `В метаданных найдены отмеченные слова: ${words}. Очистите метаданные перед публикацией в широкие ленты.`,
   'pre.metadata.emptyTitle': 'Название пустое.',
   'pre.metadata.ok': 'Отмеченных слов в метаданных не найдено.',
   'pre.timing.ok': 'У каждого изменённого фрагмента своё временное окно.',
-  'pre.consent.notFound': ({ slot, voice }) => `${slot}: голос «${voice}» не найден`,
-  'pre.consent.unavailable': ({ slot, voice }) =>
-    `${slot}: голос «${voice}» недоступен на этом компьютере`,
-  'pre.consent.noRecord': ({ slot, voice }) =>
-    `${slot}: для голоса «${voice}» нет действующей записи согласия`,
-  'pre.consent.ok':
-    'Все выбранные голоса доступны, а для голосов, требующих согласия, есть действующие записи.',
-  'pre.tts.placeholder':
-    'Нет доступного движка TTS; будет использован голос-заглушка (тон).',
-  'pre.tts.ok': ({ provider }) => `Провайдер «${provider}» доступен.`,
-  'pre.tts.none': 'Текущему плану не требуется синтез речи.',
-  'pre.tts.errSapiNoVoices':
-    'Выбран провайдер SAPI, но голоса Windows Speech не установлены.',
-  'pre.tts.errEdgeMissing':
-    "Выбран провайдер Edge TTS, но пакет 'edge-tts' не установлен.",
   'pre.captions.ok': 'Транскрипт для субтитров SRT/VTT доступен.',
   'pre.captions.warn':
     'Транскрипта нет: субтитры будут построены только по фрагментам и могут быть пустыми.',
@@ -760,10 +604,8 @@ const ru: Record<TranslationKey, Entry> = {
   'metric.source_duration_s': 'Длительность исходника (с)',
   'metric.output_duration_s': 'Длительность результата (с)',
   'metric.edited_spans': 'Изменённые фрагменты',
-  'metric.tts_spans': 'Синтезированные фрагменты',
   'metric.render_time_s': 'Время рендера (с)',
   'metric.video_codec': 'Видеокодек',
-  'metric.back_asr_recall': 'Распознавание слов (back-ASR)',
   'qcview.head': ({ overall }) => `QC: ${overall}`,
   'render.failedDefault': 'Рендер не удался.',
   'render.heading': 'Экспорт',
@@ -794,21 +636,14 @@ const ru: Record<TranslationKey, Entry> = {
   'render.details': 'Субтитры, звук и отчёт о качестве',
 
   // ---------------------------------------------------------------- runtime: QC checks (server-generated)
-  'qc.item.consent': 'Согласие на голос',
   'qc.item.video_copied': 'Видеопоток скопирован',
   'qc.item.loudness': 'Интегральная громкость',
   'qc.item.true_peak': 'Истинный пик',
   'qc.item.duration': 'Совпадение длительности',
   'qc.item.audio_stream': 'Аудиопоток сохранён',
-  'qc.item.tts_fits': 'Речь укладывается в слоты',
-  'qc.item.first_candidate_fit': 'Доля попаданий с первого дубля',
-  'qc.item.tts_provider': 'Провайдер речи',
   'qc.item.clicks': 'Проверка щелчков на границах правок',
   'qc.item.captions': 'Субтитры',
   'qc.item.clean_captions': 'Чистые субтитры',
-  'qc.item.back_asr': 'Проверка разборчивости (back-ASR)',
-  'qc.consent.fail': ({ voice }) => `Для голоса «${voice}» нет действующей записи согласия.`,
-  'qc.consent.ok': 'Ни один голос, требующий согласия, не используется без действующей записи.',
   'qc.video.ok': ({ codec, width, height, fps }) =>
     `Видеопоток совпадает с исходником (${codec} ${width}x${height} @ ${fps}) и смуксирован с -c:v copy.`,
   'qc.video.mismatch': ({ source, output }) =>
@@ -826,43 +661,15 @@ const ru: Record<TranslationKey, Entry> = {
   'qc.audio.copied': 'Оригинальный аудиопоток скопирован бит в бит.',
   'qc.audio.reencoded':
     'Кодек исходного аудио не поддерживается выбранным контейнером; для версии 18+ аудио перекодировано.',
-  'qc.tts.tooLong': ({ count, ids }) =>
-    `${count} ${pluralRu(
-      Number(count),
-      'фрагмент потребовал',
-      'фрагмента потребовали',
-      'фрагментов потребовали',
-    )} ускорения более +10% и ${pluralRu(Number(count), 'был обрезан', 'были обрезаны', 'были обрезаны')}: ${ids}. Выберите фразу короче или увеличьте слот.`,
-  'qc.tts.ok': ({ count, fitted }) =>
-    `Все синтезированные фрагменты (${count}) укладываются в свои слоты (${fitted} — растяжением с сохранением высоты тона ≤ +10%).`,
-  'qc.tts.none': 'Синтез речи не использовался.',
-  'qc.firstRate': ({ pct }) =>
-    `${pct}% фрагментов укладываются с первого дубля (скорость 0); цель — ≥ 90%.`,
-  'qc.provider.placeholder':
-    'Для хотя бы одного фрагмента использован голос-заглушка (тон); для публикации назначьте настоящий TTS-провайдер.',
-  'qc.provider.ok': ({ providers }) => `Синтезировано через: ${providers}.`,
   'qc.clicks': ({ jump, threshold }) =>
     `Максимальный скачок сэмпла у границ правок: ${jump} (порог ${threshold}).`,
   'qc.captions.none': 'Нет транскрипта или фрагментов для субтитров; файлы SRT/VTT пусты.',
   'qc.captions.cleanWarn': ({ count, words }) =>
-    `В чистых субтитрах осталось отмеченных слов: ${count} (${words}). Проверьте фрагменты, оставленные как «оставить», или текст замены.`,
+    `В чистых субтитрах осталось отмеченных слов: ${count} (${words}). Проверьте таймкоды расшифровки.`,
   'qc.captions.cleanOk': ({ count }) =>
     `Записано реплик: ${count}; отмеченных слов не осталось.`,
   'qc.captions.ok': ({ count, slots }) =>
     `Записано реплик: ${count}, применено изменённых фрагментов: ${slots}.`,
-  'qc.backasr.notInstalled':
-    'Распознавание речи недоступно; автоматическая проверка распознавания слов не выполнялась.',
-  'qc.backasr.summary': ({ mean, count, target }) =>
-    `Средняя полнота распознавания слов ${mean}% на ${count} ${pluralRu(
-      Number(count),
-      'фрагменте',
-      'фрагментах',
-      'фрагментах',
-    )} (цель — ≥ ${target}%).`,
-  'qc.backasr.below': ({ misses }) =>
-    `Ниже цели: ${misses}. Попробуйте более чёткий голос или более длинный слот.`,
-  'qc.backasr.noAudio': 'Не было подходящего аудио фрагментов для проверки.',
-  'qc.backasr.error': ({ error }) => `Проверка back-ASR не выполнена: ${error}`,
 
   // ---------------------------------------------------------------- runtime: job messages + warnings
   'job.startingAnalysis': 'Запуск анализа',
@@ -877,14 +684,6 @@ const ru: Record<TranslationKey, Entry> = {
   'job.detecting': 'Поиск русского и английского мата',
   'job.planning': 'Планирование фрагментов',
   'job.preparingRender': 'Подготовка рендера',
-  'job.synthesizing': ({ count, workers }) =>
-    `Синтез фрагментов (${count}) в ${workers} ${pluralRu(
-      Number(workers),
-      'поток',
-      'потока',
-      'потоков',
-    )}`,
-  'job.synthesized': ({ slot, done, total }) => `Синтезировано ${slot} (${done}/${total})`,
   'job.mixGraph': 'Сборка графа микса FFmpeg',
   'job.mixing': 'Сведение аудио и муксирование скопированного видео',
   'job.copyingAdult': 'Копирование оригинальных потоков для версии 18+',
@@ -935,11 +734,6 @@ const ru: Record<TranslationKey, Entry> = {
   'settings.tagsPlaceholder': 'клип, интервью, ru',
   'settings.langAuto': 'Авто (по письменности)',
   'settings.defaultCleanAction': 'Очистка звука',
-  'settings.speechProvider': 'Провайдер речи',
-  'settings.providerAuto': 'Авто (лучший доступный)',
-  'settings.providerSapi': 'Windows SAPI (офлайн)',
-  'settings.providerEdge': 'Edge Neural (сеть)',
-  'settings.providerPlaceholder': 'Заглушка-тон (отмечается в QC)',
   'settings.targetLufs': 'Целевая громкость (LUFS)',
   'settings.maxTruePeak': 'Макс. истинный пик (dBTP)',
   'settings.errLufs': 'Целевая громкость должна быть от -30 до -5 LUFS.',
@@ -954,56 +748,6 @@ const ru: Record<TranslationKey, Entry> = {
   'settings.deleteProject': 'Удалить проект',
   'settings.confirmDelete': ({ name }) =>
     `Удалить проект «${name}», его внутренние файлы и кэш, который не используют другие проекты? Это действие необратимо.`,
-
-  // ---------------------------------------------------------------- voices panel
-  'voices.catalog': 'Каталог голосов',
-  'voices.addCustom': '+ Свой голос',
-  'voices.displayName': 'Отображаемое имя',
-  'voices.displayNamePlaceholder': 'напр. Студийный голос RU',
-  'voices.providerVoice': 'Голос провайдера',
-  'voices.language': 'Язык',
-  'voices.gender': 'Пол',
-  'voices.style': 'Стиль',
-  'voices.description': 'Описание',
-  'voices.requiresConsent':
-    'Перед синтезом нужна запись согласия (рекомендуется для клонированных и лицензированных голосов)',
-  'voices.create': 'Создать свой голос',
-  'voices.formHint':
-    'Свои голоса привязывают понятное название к установленному голосу SAPI или нейросетевому голосу Edge. По умолчанию используйте лицензированные синтетические голоса; клонированный голос реального человека требует явной записи согласия с указанием области использования.',
-  'voices.available': 'доступен',
-  'voices.unavailable': 'недоступен',
-  'voices.custom': 'свой',
-  'voices.consentOk': 'согласие есть',
-  'voices.consentRequired': 'нужно согласие',
-  'voices.hideConsents': 'Скрыть согласия',
-  'voices.consentsCount': ({ count }) => `Согласия (${count})`,
-  'voices.empty': 'API не вернул ни одного голоса.',
-  'voices.consentHeading': ({ name }) => `Записи согласий — ${name}`,
-  'voices.noConsents': 'Для этого голоса пока нет записей согласий.',
-  'voices.signed': ({ date }) => `Подписано ${date}`,
-  'voices.expires': ({ date }) => `действует до ${date}`,
-  'voices.noExpiry': 'без срока',
-  'voices.evidence': ({ evidence }) => `подтверждение: ${evidence}`,
-  'voices.signer': 'Подписант',
-  'voices.subject': 'Субъект (владелец голоса)',
-  'voices.scope': 'Область действия',
-  'voices.scopePlaceholder': 'напр. Дубляж для онлайн-публикации, 2026',
-  'voices.evidenceRef': 'Ссылка на подтверждение',
-  'voices.evidencePlaceholder': 'Номер договора / путь к файлу',
-  'voices.signedDate': 'Дата подписания',
-  'voices.expiresOptional': 'Действует до (необязательно)',
-  'voices.notes': 'Заметки',
-  'voices.addConsent': 'Добавить запись согласия',
-  'voices.phrasebank': 'Банк фраз',
-  'voices.phrases': ({ count }) =>
-    `${count} ${pluralRu(Number(count), 'фраза', 'фразы', 'фраз')}`,
-  'voices.errVoiceRequired': 'Нужно указать отображаемое имя и голос провайдера.',
-  'voices.errConsentRequired':
-    'Для записи согласия нужны подписант, субъект и область действия.',
-  'voices.confirmDeleteVoice': ({ name }) =>
-    `Удалить свой голос «${name}» и его записи согласий?`,
-  'voices.confirmDeleteConsent':
-    'Удалить эту запись согласия? Рендеры с голосом, требующим согласия, будут заблокированы.',
 
   // ---------------------------------------------------------------- api client fallbacks
   'api.validationError': 'Ошибка валидации',
@@ -1111,6 +855,8 @@ const STATUS_KEYS: Record<string, TranslationKey> = {
   rendering: 'status.rendering',
   rendered: 'status.rendered',
   failed: 'status.failed',
+  paused: 'status.paused',
+  cancelled: 'status.cancelled',
   queued: 'status.queued',
   running: 'status.running',
   done: 'status.done',
@@ -1118,18 +864,6 @@ const STATUS_KEYS: Record<string, TranslationKey> = {
   warn: 'status.warn',
   fail: 'status.fail',
   skipped: 'status.skipped',
-};
-
-const GENDER_KEYS: Record<string, TranslationKey> = {
-  female: 'gender.female',
-  male: 'gender.male',
-  neutral: 'gender.neutral',
-};
-
-const VOICE_QUALITY_KEYS: Record<string, TranslationKey> = {
-  draft: 'vquality.draft',
-  final: 'vquality.final',
-  both: 'vquality.both',
 };
 
 function pickLabel(t: TFunction, keys: Record<string, TranslationKey>, value: string): string {
@@ -1141,31 +875,20 @@ export function statusLabel(t: TFunction, status: string): string {
   return pickLabel(t, STATUS_KEYS, status);
 }
 
-export function genderLabel(t: TFunction, gender: string): string {
-  return pickLabel(t, GENDER_KEYS, gender);
-}
-
-export function voiceQualityLabel(t: TFunction, quality: string): string {
-  return pickLabel(t, VOICE_QUALITY_KEYS, quality);
-}
-
 // The API also serves scripts and stored reports. Translate known display messages
 // at the UI boundary and preserve unrecognized diagnostics verbatim.
 const messageKeys = new Map<string, TranslationKey>();
 for (const key of Object.keys(en) as TranslationKey[]) {
   const entry = en[key];
-  if (typeof entry === 'string' && /^(pre|qc|job|warn|health|pipeline|voices)\./.test(key)) {
+  if (typeof entry === 'string' && /^(pre|qc|job|warn|health|pipeline)\./.test(key)) {
     messageKeys.set(entry, key);
   }
 }
 
 const messagePatterns: [RegExp, TranslationKey][] = [
+  [/^Mix (?<mix>[\d.]+)s, analysis (?<expected>[\d.]+)s, output discontinuity: (?<gap>\w+)\.$/, 'qc.clock'],
   [/^Transcribing audio · (?<device>GPU \(CUDA\)|CPU) · (?<index>\d+)\/(?<total>\d+)$/, 'job.transcribingWindow'],
-  [/^Synthesizing (?<count>\d+) span\(s\) with up to (?<workers>\d+) worker\(s\)$/, 'job.synthesizing'],
-  [/^Synthesized (?<slot>.+) \((?<done>\d+)\/(?<total>\d+)\)$/, 'job.synthesized'],
   [/^Done — QC (?<overall>\w+)$/, 'job.doneQc'],
-  [/^Missing text for spans: (?<ids>.+)$/, 'pre.text.missing'],
-  [/^Provider '(?<provider>.+)' is available\.$/, 'pre.tts.ok'],
   [/^Flagged terms in metadata: (?<words>.+)\. Clean metadata before publishing to broad feeds\.$/, 'pre.metadata.flagged'],
   [/^Video stream matches source \((?<codec>\S+) (?<width>\d+)x(?<height>\d+) @ (?<fps>.+)\) and was muxed with -c:v copy\.$/, 'qc.video.ok'],
   [/^(?<lufs>[-.\d]+) LUFS \(target (?<target>[-.\d]+) LUFS\)\.$/, 'qc.loudness.normal'],
@@ -1173,11 +896,9 @@ const messagePatterns: [RegExp, TranslationKey][] = [
   [/^(?<peak>[-.\d]+) dBTP \(limit (?<limit>[-.\d]+) dBTP\)\.$/, 'qc.peak.ok'],
   [/^Output (?<output>[\d.]+)s vs source (?<source>[\d.]+)s \(drift (?<drift>[\d.]+)s\)\.$/, 'qc.duration.ok'],
   [/^Largest sample jump near edit boundaries: (?<jump>[\d.]+) \(threshold (?<threshold>[\d.]+)\)\.$/, 'qc.clicks'],
+  [/^(?<count>\d+) flagged word\(s\) remain in clean captions: (?<words>.+)\. Check transcript timing\.$/, 'qc.captions.cleanWarn'],
   [/^(?<count>\d+) cue\(s\) written with (?<slots>\d+) edited span\(s\) applied\.$/, 'qc.captions.ok'],
   [/^(?<count>\d+) cue\(s\) written; no flagged words remain\.$/, 'qc.captions.cleanOk'],
-  [/^Synthesized with: (?<providers>.+)\.$/, 'qc.provider.ok'],
-  [/^All (?<count>\d+) synthesized span\(s\) fit their slots \((?<fitted>\d+) via pitch-preserving stretch ≤ \+10%\)\.$/, 'qc.tts.ok'],
-  [/^(?<pct>\d+)% of spans fit on the first \(rate 0\) take; target is ≥ 90%\.$/, 'qc.firstRate'],
 ];
 
 export function localizeMessage(t: TFunction, text?: string | null): string {

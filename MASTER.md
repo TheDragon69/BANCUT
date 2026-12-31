@@ -1,8 +1,8 @@
 # BANCUT project handbook
 
-[English guide](README.md) · [Руководство на русском](README.ru.md) · [Release v0.3.0](https://github.com/TheDragon69/BANCUT/releases/tag/v0.3.0)
+[English guide](README.md) · [Руководство на русском](README.ru.md) · [Release v0.4.0](https://github.com/TheDragon69/BANCUT/releases/tag/v0.4.0)
 
-**Reviewed 2026-12-31** for v0.3.0. The v0.2.0 baseline includes the redesigned studio, faster subtitle import, CUDA transcription and optional NVENC export. This is the single record of product decisions, implementation status, engineering reference, measurements, roadmap and change history.
+**Reviewed 2026-12-31** for BANCUT 0.4.0. The v0.2.0 baseline includes the redesigned studio, faster subtitle import, CUDA transcription and optional NVENC export. This is the single record of product decisions, implementation status, engineering reference, measurements, roadmap and change history.
 
 [Current scope](#current-scope) · [Publishing](#publishing-a-github-release) · [Pipeline](#pipeline) · [Render contract](#render-contract) · [Configuration](#configuration) · [API](#api-overview) · [Source map](#project-layout) · [Verification](#verification) · [Roadmap](#roadmap) · [History](#change-history)
 
@@ -10,11 +10,13 @@
 
 BANCUT is a local video editor. Version 0.3.0 opens a desktop window. Published v0.2.1 packages still open a browser. It identifies Russian and English profanity in a video, edits the soundtrack at detected times and produces a video plus separate captions and quality reports. The studio offers one final clean export. The API also supports existing editing and original-audio workflows.
 
-| Area | Shipped | Boundary |
+**Version 0.4.0** removes speech insertion, replacement and bleeps, fixes timing across audio gaps, saves recognition progress and adds a zoomable timeline. See [remaining six-hour work](FIX.md).
+
+| Area | In v0.4.0 | Boundary |
 |---|---|---|
 | Import | Video upload, automatic local transcription, corrected transcript upload | Requires both audio and video. No live input. |
 | Review | Source player, waveform, clickable time markers, transcript, caption preview, settings and preflight | The player plays the original. Detailed edits and manual slots are API features. |
-| Cleanup | Per-word gradual mute, bleep or synthesized substitution | Recognition and timestamps can be wrong. Muted edges can remain recognizable. |
+| Cleanup | Per-word gradual mute | Recognition and timestamps can be wrong. Muted edges can remain recognizable. |
 | Delivery | Local Save As, render history, audio files, SRT/VTT, JSON and Markdown QC | By default the selected container must support the copied video codec. v0.2.0 also offers H.264 NVENC for MP4/MOV. |
 | Runtime | FastAPI, SQLite, local files, a thread pool and a React/TypeScript interface | Single machine, no accounts or distributed job recovery. Keep the service on loopback. |
 | Distribution | Windows x64 EXE and ZIP, Linux DEB, tar.gz and ZIP | Online setup. The Windows installer is unsigned. No macOS package for v0.3.0. |
@@ -26,6 +28,8 @@ Windows x64 uses [BANCUT.exe](BANCUT.exe), a console-free WinForms launcher buil
 Linux x64 and ARM64 each have a shared application directory for ZIP, tar.gz and DEB. Keep the extensionless [ELF launcher](packaging/linux.c) named `BANCUT` beside `app/`, `web/dist/`, `scripts/`, `requirements.txt` and the guides. It resolves its own directory, starts `scripts/linux_window.py` with system Python, shows setup progress and invokes `scripts/start-linux.sh` internally. The DEB installs the same tree under `/opt/BANCUT`, links `/usr/bin/bancut` to the executable and registers a [desktop entry](packaging/bancut.desktop). The archives need system dependencies installed separately. Native binaries require architecture-specific DEBs. See the [desktop entry specification](https://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html) and [Debian architecture fields](https://www.debian.org/doc/debian-policy/ch-controlfields.html#architecture). The [Linux setup commands](README.md#linux) install GTK, WebKitGTK 4.1 and GStreamer dependencies. A separate environment based on system Python exposes the distribution's GTK bindings while the API keeps its managed Python 3.12 environment. The Linux window runs as a child process.
 
 Both use pywebview with downloads enabled, loading the bundled React studio after Uvicorn starts on a free loopback port from 8000 through 8009. One desktop process locks each data directory. Close older browser servers manually before switching. Window closure stops the API and waits for submitted jobs before releasing the lock. Wait for transfers and jobs before closing. Desktop preferences live under the data directory in `desktop/` and can vary by port. Existing projects and cache paths are unchanged. The local API still has no authentication.
+
+**Windows import fix in v0.4.0.** The WinForms `before_show` event registers a WebView2 initialization callback after pywebview 6.2.1 registers its own callback. Remove the wildcard request filter because intercepting file POSTs can cause a whole-file allocation in the browser process. BANCUT uses no request interception. Keep this order when updating pywebview and run the Windows desktop smoke check with `BANCUT_DESKTOP_SMOKE=1`. The check fails if requests still reach the interception hook. The UI sends the File directly via XMLHttpRequest, reports upload percentage, then shows video validation. The player displays buffering status and offers Retry on errors.
 
 ### Release baseline
 
@@ -166,46 +170,47 @@ Fix text in place with `gh release edit "$tag" --repo "$repo" --title "$title" -
 
 1. **Import.** The server validates file size and extension, probes streams with ffprobe and stores a project copy. Accepted video extensions are `.mp4`, `.mov`, `.m4v`, `.webm`, `.mkv`, `.avi`, `.ts`, `.flv`, `.wmv` and `.mpg`/`.mpeg`. Codec support still depends on FFmpeg and the embedded player.
 2. **Transcribe.** Extract 16 kHz mono audio. Use an uploaded transcript or run faster-whisper with voice activity detection, word timestamps and beam size 5. Speech language accepts `auto`, `ru` or `en`. The studio remembers the interface language separately. SRT, WebVTT and timed JSON cues, segments or words are supported. A `.txt` file needs recognizable timed content. Cue-only input yields estimated word times.
-3. **Detect and plan.** English and Russian lexicons, Russian morphology via pymorphy3, phrase and homograph rules yield detections with confidence, severity and reasons. The planner groups detections into timed slots, reconstructs clean text and ranks starter phrases by fit and intensity. Reanalysis can carry matching decisions forward. Changing the project cleanup default updates nonmanual slots still using the previous default.
-4. **Review.** Selecting a marker seeks to the source. Uploading a corrected transcript reruns analysis. Preflight evaluates metadata, analysis coverage, timing, captions, replacement text, provider availability and consent as applicable. A failure blocks the affected variant. Warnings remain visible. Rendering needs no separate approval.
-5. **Render.** Resolve the variant, encoder, container and optional local destination before queueing. Synthesize only the required spans, assemble the audio, copy or encode the first video stream excluding cover art, generate captions and reports, and publish the selected video. No overlay or watermark is added. Existing graphics stay in the picture.
+3. **Detect and plan.** English and Russian lexicons, Russian morphology via pymorphy3, phrase and homograph rules yield detections with confidence, severity and reasons. Group nearby detections into slots and preserve matching decisions on reanalysis. Clean export always mutes detected words.
+4. **Review.** Preflight checks metadata, analysis coverage, audio clock version, timing and caption availability. A failure blocks the affected variant. Rendering needs no separate approval.
+5. **Render.** Resolve the variant, encoder, container and optional local destination before queueing. Apply gradual mute to the source track, copy or encode the first video stream excluding cover art, generate captions and reports, and publish the selected video. No overlay or watermark is added.
 
 ### Studio workflow
 
-The English and Russian source UI uses a neutral dark workspace with a compact toolbar. The video, waveform and clean export settings share the Timeline view so the default workflow goes from import through automatic analysis to **Export clean video…** and the native Save As dialog. The v0.1.1 packages still use **Render to…**.
-
-- The library accepts a single dropped or selected video. Import settings apply before selection. Recent projects can be searched locally by title. Visible rows request a muted preview from the source URL and fall back to a video icon when the browser cannot decode it. System groups the service version, provider, ASR and cache details.
-- **v0.2.1.** The library is the only landing view. The top-level Projects and Voices tabs are gone. The editor has a back arrow. Voice and consent APIs remain available. Each project row has a delete action in addition to Settings. Both use confirmation and remove the project directory, job history and database record. Locked files can cause partial cleanup. The record stays available for retry on file errors.
-- **Clear Cache** confirms permanent deletion of every project, including rows filtered out by search. It removes the complete project and cache directories, recreates empty storage, resets cache counters and clears both project and job tables. External originals and exports, installed models, voices and consent records remain. The new route prevents a stale source-only confirmation from triggering full deletion.
-- The player uses a single transport, numbered detections, previous and next detection controls, playback speed and a draggable waveform. Arrow keys move the focused waveform by 250 ms. Each displayed column retains the maximum peak of its samples. Changing project tabs pauses the source and retains the playhead, encoder and format while the project stays open. Closely spaced markers can overlap.
-- **Clean export → Audio cleanup** saves the project default immediately through the existing PATCH route. The Settings form still requires Save. The export action waits for the update, analysis and clean preflight. Preflight details and export history remain accessible below the options. Playback is always the source, so listen to the saved video to verify the result.
-- The redesign keeps the existing React stack and API. Icons and import artwork are local SVG. Source colors and shared sizes live in `web/tokens/studio.json`, with compiled variables in `web/src/tokens.css`. Keep both synchronized when changing tokens. Rebuild `web/dist` after frontend changes.
+- Drop or select one video. Set optional title and speech language before importing. Search recent projects by title. The player and library previews use the original video. Use the transcript tab to upload corrections and check captions separately.
+- Drag the waveform, use arrow keys for 250 ms steps or navigate detections. Click grouped markers to zoom into dense regions. Wheel or ± zooms, Shift + wheel or the lower slider pans, **Fit all** resets the view and **Follow playhead** tracks playback. The canvas uses a 480-peak overview and max-pooled slices of 10 ms peaks. Older projects show the overview until reanalysis.
+- **Clean export** uses gradual mute. Select an encoder and container, resolve blockers and choose **Export clean video…** to open Save As. Review export history and listen to the result.
+- Deletion in the library or Settings removes project files, job history and unshared cache entries after confirmation. Locked files can leave partial cleanup. **Clear Cache** deletes all projects including filtered rows, internal outputs and caches. External originals, chosen export destinations and installed models remain.
+- Icons and import artwork are local SVG. Keep `web/tokens/studio.json` and `web/src/tokens.css` synchronized. Rebuild `web/dist` after frontend changes.
 
 ### GPU transcription
 
 The Windows launcher checks CTranslate2 for CUDA devices before installing the optional `nvidia-cublas-cu12` wheel into its private environment. CPU mode skips this setup. Manual installs need compatible [NVIDIA libraries](https://github.com/SYSTRAN/faster-whisper#gpu). Windows loads the environment's cuBLAS DLL without modifying system PATH. The processor still handles extraction, voice activity detection, text rules, caption formatting and mixing. Planning and caption rewriting use a time index to limit searches while preserving overlap rules and input order.
 
-Transcription and back-ASR share a lazy model per process. Automatic selection prefers CUDA with FP16 where supported, otherwise CTranslate2 chooses GPU precision. CPU uses INT8. If CUDA setup or inference fails with a recognized GPU error, automatic mode logs the error and switches to CPU until restart. A failed window is retried in full before any of its words are committed. Previously completed windows remain intact. Explicit `cuda` surfaces errors. The studio shows the device and section during recognition. New ASR results record successful devices in `transcript.devices` and `analysis.asr_devices`. A cache hit reuses the original transcript regardless of device. Older results have no recorded device.
+Transcription uses one lazy model per process. Automatic selection prefers CUDA with FP16 where supported, otherwise CTranslate2 chooses GPU precision. CPU uses INT8. If CUDA setup or inference fails with a recognized GPU error, automatic mode logs the error and switches to CPU until restart. A failed window is retried in full before any of its words are committed. Previously completed windows remain intact. Explicit `cuda` surfaces errors. The studio shows the device and section during recognition. New ASR results record successful devices in `transcript.devices` and `analysis.asr_devices`. A cache hit reuses the original transcript regardless of device. Older results have no recorded device.
 
 ### Jobs and storage
 
-SQLite stores project and voice records, including consents. Project folders contain the source, transcript, fitted takes and render artifacts. The in-process worker pool reports progress through polling. Conflicting active jobs for one project return HTTP 409. Keep the server running until work completes.
+SQLite stores project documents and jobs. Project folders contain the source, transcript, waveform overview, recognition checkpoints and internal render artifacts. Conflicting active jobs for a project return HTTP 409. On reopening a busy project the studio finds its active job, polls progress and refreshes the project when work finishes.
 
-**Performance changes in v0.2.0.** Both upload routes compute SHA-256 while saving the source. Projects missing a hash still get one on analysis. Per-key locks within the server share extraction, waveform, ASR and detection work across identical uploads. Waveform preparation runs alongside transcript resolution and caches peaks beside the analysis WAV. Imported JSON words use binary search against cumulative cue end times, preserving the first matching cue and 50 ms tolerance. The transcript route serves the stored JSON directly. The studio polls a known active job and fetches the complete project on completion.
+**Recovery.** ASR processes ten-minute windows with up to two seconds of context on each side. The word midpoint determines ownership. Each completed window is saved atomically under `checkpoint/`. Resume validates the audio key and size, model, language hint, window and context. An unreadable window is recomputed. Pause and cancel take effect between processing steps or windows. Wait for the paused status before closing. Cancellation discards partial recognition. A completed transcript or uploaded correction replaces the checkpoint.
 
-**Long recordings (v0.1.1).** The studio streams the request directly to project storage to avoid a second full-size temporary file. Both import routes enforce explicit limits during transfer. The disk check covers the source copy only. Analysis reads waveform peaks one bucket at a time and runs ASR in ten-minute windows with up to two seconds of context on each side. Word midpoints determine window ownership and timestamps use the original timeline. Recognition can vary near boundaries. Loudness QC can run longer than five minutes. Six hours of gradual mute uses about 9 GB of PCM files including analysis and two render WAVs. Longer recordings can exceed the classic WAV size range at about 6 h 13 min per 48 kHz stereo PCM16 track.
+At startup, stale jobs fail, interrupted analyses become retryable and interrupted exports return to review. BANCUT attempts to remove known partial files inside the library while keeping checkpoints and completed exports. An export must restart from the beginning. An abrupt exit may leave a temporary sibling at an external destination. Windows uses a selector event loop for the desktop service so abandoned playback range requests can close during shutdown.
 
-Content keys allow reuse of audio, ASR results, detections and synthesized takes. ASR keys include the model and language hint. TTS keys include engine, voice, language, text, rate and style. Per-key locking and atomic WAV publication prevent duplicate work. The render pool can process up to four TTS slots concurrently. Cache stats and deletion of cached TTS takes are available via the API. Each new project records relative cache keys in `cache-files.txt` before audio, waveform, ASR, detection or TTS access, including hits and alternate synthesis rates. Single deletion removes entries unclaimed by other projects under a process lock. It only deletes cache files enumerated inside known cache directories. For legacy projects without a versioned manifest, BANCUT reconstructs current audio, waveform, ASR and detection references from remaining projects before reclaiming unclaimed keys. Legacy takes and historical results without recoverable ownership may need regeneration. External exports stay intact.
+**Timing and cache ownership.** Both upload routes hash the source while saving. The raw route streams to storage. The disk check covers the copy only. Analysis and mixing use the same zero-based audio clock, filling packet gaps and trimming overlaps before counting samples. Version 2 audio and ASR keys separate old results. Reanalyze older automatic transcripts before clean or edited export. Uploaded transcript timestamps remain authoritative.
+
+Per-key locks share extraction, waveform, ASR and detection work. Waveform preparation runs alongside transcript resolution. Analysis records relative keys in `cache-files.txt`, including cache hits. Single deletion checks other projects’ manifests and reconstructs recoverable legacy references. Older untracked entries may need regeneration. Six hours requires about 9 GB for analysis and two render WAVs, plus source and video output. Classic 48 kHz stereo PCM16 WAV reaches its limit near 6 h 13 min.
 
 ## Render contract
 
 | Variant | Behavior | Files |
 |---|---|---|
-| `clean` | Studio default. Apply the clean action to detected slots. Ignore manual slots. Legacy `keep` decisions for detections and flagged substitutions fall back to mute. | Video, SRT, VTT, QC JSON/Markdown, original stem, mix and insert stem when present |
-| `edited` | API per-slot actions include `keep`, `mute`, `bleep`, `substitute`, `dub` and `insert`. Supports manual edits. | Same file types as clean |
-| `adult` | API compatibility name for unedited speech and original caption content. Copy compatible audio, otherwise re-encode as AAC or Opus and report it in QC. | Video, SRT, VTT and both QC reports |
+| `clean` | Studio default. Gradually mute every detected word and ignore manual slots. | Video, SRT, VTT, QC JSON/Markdown, muted stem before normalization and mix |
+| `edited` | API actions are `keep` and `mute`. Supports manual timed mutes. | Same file types as clean |
+| `adult` | API compatibility name for unedited speech and original captions. Copy compatible audio, otherwise re-encode as AAC or Opus and report it in QC. | Video, SRT, VTT and both QC reports |
 
-New clean projects use gradual mute. Each detected word reaches 40% amplitude at its boundaries, falls to silence over the first quarter of its duration (at most 100 ms), then rises symmetrically. The outer transition lasts 25 ms. Adjacent words receive individual fades. Mute removes text, bleep writes `[bleep]`, and substitution writes the replacement. Empty cues are omitted. Only targeted intervals receive edits, but normalization and encoding affect the whole mix.
+Each targeted word reaches 40% amplitude at its boundaries, falls to silence over the first quarter of its duration (at most 100 ms), then rises symmetrically. The outer transition lasts 25 ms. Adjacent words receive individual fades. Captions omit muted words and empty cues. Normalization and encoding affect the whole mix.
+
+**Compatibility.** Old bleeps, dubbing and substitutions load as mutes. Manual insertions load as keep. Saving writes the new form and drops retired settings. Back up the library before switching if those decisions are needed. Historical downloads remain available. Existing voice and consent tables are left untouched. New requests reject retired actions and provider settings. Voice, consent, phrase bank and speech-cache APIs have been removed.
 
 With video copy, `auto` chooses WebM for VP8, VP9 and AV1, otherwise MP4. MOV is also selectable. For example, H.264 cannot be copied to WebM. Consider MOV for ProRes or DNxHD. The clean and edited mix uses AAC for MP4/MOV and Opus for WebM. The default loudness target is −15 LUFS with a −1 dBTP maximum true peak.
 
@@ -213,9 +218,9 @@ With video copy, `auto` chooses WebM for VP8, VP9 and AV1, otherwise MP4. MOV is
 
 The request and render record use `video_encoder`. The default `copy` skips video decoding and encoding, preserves quality and also applies to old records. Choose **GPU · H.264 (NVENC)** or send `"video_encoder": "h264_nvenc"` for hardware conversion on `clean` or `edited`. Auto selects MP4, MOV is supported, and WebM and the adult variant are rejected. This is independent of the Whisper device setting.
 
-FFmpeg tests one frame before synthesis. For `yuv420p` it tries CUDA decoding with frames kept on the GPU. Software decoding plus NVENC is the fallback and handles other supported pixel formats. The encoder uses preset P4, HQ tuning, VBR with CQ 18 and timestamp passthrough. Conversion is lossy. Use copy for HDR, rotation metadata, interlacing or odd dimensions. The probe rejects these cases when detected. NVENC failure fails the job and leaves the chosen destination untouched. QC checks H.264 and original dimensions for NVENC, and the original stream signature for copy. Loudness scanning runs alongside probing and duration uses the same output probe.
+FFmpeg tests one frame before opening outputs. For `yuv420p` it tries CUDA decoding with frames kept on the GPU. Software decoding plus NVENC is the fallback and handles other supported pixel formats. The encoder uses preset P4, HQ tuning, VBR with CQ 18 and timestamp passthrough. Conversion is lossy. Use copy for HDR, rotation metadata, interlacing or odd dimensions. The probe rejects these cases when detected. NVENC failure fails the job and leaves the chosen destination untouched. QC checks H.264 and original dimensions for NVENC, and the original stream signature for copy. Loudness scanning runs alongside probing and duration uses the same output probe.
 
-The FFmpeg volume expression skips inactive groups of edits. Overlapping clean fades still use the quieter gain at millisecond resolution. Synthesis progress writes are coalesced and back-ASR reuses recognition for identical fitted audio in the same language within a render. Each span retains its own recall score calculation.
+A single source feeds the mixer. The balanced FFmpeg gain expression skips inactive groups and uses the quieter gain where fades meet. Gain changes at millisecond resolution. Large graphs go in a file to avoid command-line size limits.
 
 ### Local destination
 
@@ -223,19 +228,9 @@ The FFmpeg volume expression skips inactive groups of edits. Overlapping clean f
 
 The chosen file must have the expected extension and be outside project storage. FFmpeg writes a temporary sibling file. After QC generation the publisher checks that the original destination has not changed before replacement. The history record retains `export_filename` and `outputs.video` is null. Older or API project-stored videos can still be downloaded. A completed job can have QC warnings or failures. Inspect the report and listen before sharing.
 
-### Voices and fitting
-
-`auto` prefers installed Windows SAPI voices, then Edge, then a placeholder. Defaults can fall back across providers when a language is unavailable. Edge sends synthesis text to an online service. SAPI uses installed voices through PowerShell. The deterministic offline placeholder plays tones for testing and triggers a warning. A custom voice maps to an existing SAPI or Edge voice. BANCUT does not train or clone a voice.
-
-Custom voice records default to `requires_consent=true`. Restricted voices need a valid signer, subject, scope and signing date. Evidence, notes and expiry are optional. Missing signing dates default to the current UTC date on creation. Future or expired records are invalid. Deleting a custom voice removes its consents. Built-ins cannot be deleted.
-
-Synthesis starts at the nominal rate. Only a `too_long` first take triggers alternatives (+16% and +32% for final, +32% for draft). BANCUT ranks available takes by penalty and then rate, applies up to 1.10× pitch-preserving tempo and trims overflow. QC reports `natural`, `short`, `fitted` or `too_long`. A first take counts as fitting if it can fit within that tempo limit.
-
 ### Reading QC
 
-Each render records `pass`, `warn` or `fail` overall, details per check, metrics and applicable per-span rows. Checks include consent, copied video characteristics (codec, width, height and frame rate), loudness, true peak, duration drift and captions. Edited audio also gets timing, first-take fit, provider and click checks. The unedited variant reports whether the audio stream was copied.
-
-When available, back-ASR transcribes fitted speech and measures normalized word overlap with intended text. The check is skipped without synthesized speech or an available backend. Failures to run can yield warnings. This metric cannot establish that all profanity was caught or that speech sounds natural.
+Inspect per-check results, metrics and mute intervals. Checks include video characteristics, loudness, true peak, duration drift, captions and sample jumps at edit boundaries. The loudness scan also compares decoded audio timestamps with cumulative samples. A discontinuity over 50 ms or mix duration drift over 50 ms against analyzed audio fails the audio-clock check. Missing measurements can cause warnings. The unedited variant reports whether the original audio was copied. Listen to the result to catch missed detections or recognizable word edges.
 
 ## Configuration
 
@@ -245,7 +240,6 @@ Set variables before starting the server. Matching `BANCUT_*` values override le
 |---|---|---|
 | `BANCUT_DATA_DIR` | `<repo>/data` | Root for `app.db`, per-project folders, and caches. Read at import time. |
 | `BANCUT_FFMPEG` / `BANCUT_FFPROBE` | `ffmpeg` / `ffprobe` | Binary names or full paths. |
-| `BANCUT_POWERSHELL` | `powershell` | PowerShell used for SAPI voice discovery/synthesis on Windows. |
 | `BANCUT_MAX_UPLOAD_MB` | `0` (v0.1.1), `4096` (v0.1.0) | Maximum video size in MiB. Zero disables the cap in v0.1.1. |
 | `BANCUT_WORKERS` | `2` | Worker threads for background analyze/render jobs. |
 | `BANCUT_WHISPER_DEVICE` | `auto` (v0.2.0), `cpu` (v0.1.1) | v0.2.0 tries CUDA then CPU. Use `cpu` to skip GPU setup or `cuda` to require the GPU. Restart after changing. |
@@ -258,30 +252,28 @@ Use `/docs` for interactive schemas and `/openapi.json` for the machine-readable
 
 | Method & path | Description |
 |---|---|
-| `GET /api/health` | Service version, Python/FFmpeg, provider status, ASR info, pipeline stages, cache stats, voices. |
+| `GET /api/health` | Service version, Python/FFmpeg, ASR info, pipeline stages and cache stats. |
 | `DELETE /api/cache-and-projects` | v0.2.1. Delete all projects, internal files, jobs and caches. Returns 204 or 409 for busy storage, active jobs or incomplete cleanup. Browser deletion requests must be same-origin. |
-| `GET /api/cache/stats`, `DELETE /api/cache/tts` | Cache counters / drop cached TTS takes. |
+| `GET /api/cache/stats` | Cached audio, ASR and detection counts. |
 | `GET /api/projects`, `POST /api/projects` | List summaries / upload a video with optional transcript (`file`, optional `transcript`, `title`, `description`, `mode`, `language_hint`) → `201 {project, job}`. |
 | `POST /api/projects/video` (v0.1.1) | Raw video body for clean projects. Query parameters are `filename`, optional `title` and `language_hint`. Returns `201 {project, job}`. |
 | `GET/PATCH/DELETE /api/projects/{id}` | Fetch (with embedded preflight), update settings/metadata, delete (project, files, jobs and unshared cache). |
-| `POST /api/projects/{id}/analyze` | Repeat analysis and retain matching review decisions → `{job}`. |
+| `POST /api/projects/{id}/analyze` | Resume or repeat analysis and retain matching decisions → `{job}`. |
 | `POST /api/projects/{id}/transcript` | Upload a replacement transcript (up to 20 MiB) and queue analysis → `{job, cues, words}`. |
 | `GET /api/projects/{id}/transcript` | Parsed cues and words. |
-| `GET /api/projects/{id}/waveform` | Cached waveform samples for the timeline. |
+| `GET /api/projects/{id}/waveform` | Overview or visible range using `start`, `end` in seconds and `buckets` (1–4096). |
 | `GET /api/projects/{id}/source` | Original source video. |
 | `GET /api/projects/{id}/preflight` | Current preflight report (per-item status and per-variant readiness/blockers). |
-| `PATCH /api/projects/{id}/slots/{slot_id}` | Edit actions, replacement text, dub text, voice, notes and approval. Manual slots also accept timing, text, context, severity and language. |
+| `PATCH /api/projects/{id}/slots/{slot_id}` | Edit keep/mute, notes and approval. Manual slots also accept timing, text, context, severity and language. |
 | `POST /api/projects/{id}/slots` | Add a non-overlapping manual slot → `201` updated project. |
 | `DELETE /api/projects/{id}/slots/{slot_id}` | Delete a manual slot → updated project. |
 | `POST /api/projects/{id}/approve` | `{approved, approved_by, note}` — optional legacy endpoint. Rendering does not depend on it. 422 lists every blocking plan issue. |
 | `POST /api/projects/{id}/render` | `{variant, quality, container, choose_destination, ui_language}` → `202 {render, job}` after preflight gating. v0.2.0 also accepts optional `video_encoder` (see [rendering performance](#rendering-performance)). |
+| `POST /api/jobs/{job_id}/{command}` | Request `pause` or `cancel` on active analysis. Returns 202 or 409. |
 | `GET /api/jobs/{job_id}`, `GET /api/projects/{id}/jobs` | Job status and progress or the last 20 jobs for a project. |
 | `GET /api/projects/{id}/renders/{render_id}` | Render record, outputs, QC report. |
-| `GET /api/projects/{id}/renders/{render_id}/download/{kind}` | Download `video`, `srt`, `vtt`, `stem_original`, `stem_inserts`, `mix`, `qc_json`, or `qc_md`. |
+| `GET /api/projects/{id}/renders/{render_id}/download/{kind}` | Download `video`, `srt`, `vtt`, `stem_original`, `stem_inserts` (historical only), `mix`, `qc_json`, or `qc_md`. |
 | `GET /api/projects/{id}/captions?variant=edited\|clean\|adult` | Preview SRT/VTT captions for the current plan. |
-| `GET/POST /api/voices`, `DELETE /api/voices/{voice_id}` | List voices (with availability & consent validity), create custom voice, delete custom voice. |
-| `GET/POST /api/voices/{voice_id}/consents`, `GET /api/consents`, `DELETE /api/consents/{id}` | Manage consent records. |
-| `GET /api/phrasebank` | Curated RU/EN candidate phrases with estimated syllables and review status. |
 
 ## Project layout
 
@@ -290,7 +282,7 @@ app/
   main.py          FastAPI app: endpoints, render preflight, static UI mount
   schemas.py       Request models and validators
   models.py        Shared Pydantic domain models (Project, Slot, RenderRecord, QCReport, ...)
-  db.py            SQLite persistence (projects, voices, consents) in BANCUT_DATA_DIR
+  db.py            SQLite persistence (projects, jobs) in BANCUT_DATA_DIR
   jobs.py          Thread-pool background jobs (analyze / render) with progress
   config.py        Paths, limits, allowed extensions, environment configuration
   ffmpeg.py        Probing, audio decode/extract, waveform, loudness/filter helpers
@@ -299,14 +291,12 @@ app/
   asr.py           Local faster-whisper transcription
   profanity.py     RU/EN lexicon detection, pymorphy3 lemmatization, context rules
   destination.py   Local Save As dialog and video file publication
-  planner.py       Detection grouping → slots, clean-text building, candidates, plan hash, approval
-  textutil.py      Caption tidy-up, punctuation/syllable helpers
-  preflight.py     Metadata/plan/timing/consent/provider/caption preflight per variant
-  tts.py           Voice catalog, consent checks, providers (SAPI/Edge/placeholder), take cache, timing fit
+  planner.py       Detection grouping → slots, manual mutes, plan hash, approval
+  textutil.py      Caption tidy-up, punctuation helpers
+  preflight.py     Metadata/plan/timing/caption preflight per variant
   captions.py      Caption rewriting for variants
   render.py        Render pipeline: edits, filter graph, mix, video copy/NVENC, stems, QC
-  lexicons/        profanity_en.json, profanity_ru.json, phrasebank.json, voices.json
-  tts_sapi.ps1     Windows SAPI synthesis helper
+  lexicons/        profanity_en.json, profanity_ru.json
 scripts/           launch.py, window.py, start-windows.ps1, build-windows.ps1, demo and verification tools
 tests/             pytest suite with isolated temp state
 web/               React + TypeScript + Vite review UI (source in web/src, build in web/dist)
@@ -316,7 +306,9 @@ BANCUT.exe         Windows desktop launcher (v0.3.0)
 
 ## Verification
 
-**v0.3.0 Linux packaging revision 1.** The current six Linux downloads come from [build 52896757973](https://github.com/TheDragon69/BANCUT/actions/runs/52896757973) at `e99e93f`. The two Windows downloads and v0.3.0 tag remain at `20ac3cb`. All eight GitHub SHA-256 digests and both guides’ download URLs matched. ZIP, tar.gz and DEB had identical 39-file trees per architecture. Ubuntu 24.04 x64 loaded the import control and shut down for each format under Xvfb. ARM64 was cross-compiled and inspected only.
+**v0.4.0 development checks.** A synthetic six-hour, 160 × 90 H.264 fixture with supplied timings contained 50,400 words, 7,200 cues and 3,600 detections. Headless Chrome on Windows displayed 17 grouped markers at 741 px. Drilling into a 9.36-second view showed two separate markers. Seeking, panning to 14,000 seconds, range requests and service shutdown worked. This checks timeline behavior only. The automated gap fixture places a tone at 15 seconds after a five-second packet gap and checks alignment and suppression in the exported stem.
+
+**v0.3.0 Linux packaging revision 1.** The six v0.3.0 Linux downloads come from [build 52896757973](https://github.com/TheDragon69/BANCUT/actions/runs/52896757973) at `e99e93f`. The two Windows downloads and v0.3.0 tag remain at `20ac3cb`. All eight GitHub SHA-256 digests and both guides’ download URLs matched. ZIP, tar.gz and DEB had identical 39-file trees per architecture. Ubuntu 24.04 x64 loaded the import control and shut down for each format under Xvfb. ARM64 was cross-compiled and inspected only.
 
 **Original v0.3.0 release checks.** [GitHub Actions](https://github.com/TheDragon69/BANCUT/actions/runs/52892875783) built commit `20ac3cb` and verified installed desktop startup, import control loading and shutdown on Windows x64 and Ubuntu 24.04 under Xvfb. All five original package SHA-256 digests matched the build outputs.
 
@@ -333,12 +325,12 @@ npm ci
 npm run build
 ```
 
-- **Tests** use temporary state, generated media and mocked ASR paths. They cover uploads, transcripts, detection, planning, cache and TTS concurrency, consent, preflight, destinations, caption rewriting, downloads and rendering.
+- **Tests** use temporary state, generated media and mocked ASR paths. They cover uploads, transcripts, detection, planning, cache sharing, checkpoints, packet gaps, preflight, destinations, caption rewriting, downloads and rendering.
 - **Smoke** exercises the in-process HTTP API with an 8-second H.264/AAC clip and supplied bilingual SRT. It configures edits, renders all three variants and checks captions, outputs and status. Passing this test does not require every QC check to pass.
-- **Benchmark** uploads the same clip and supplied subtitles into fresh projects. The first run uses an empty cache by default. Later runs reuse it. Compare p50/p95, cache hits, warnings and first-candidate fit. Both scripts accept `--provider`, `--quality`, `--video`, `--keep` and `--data-dir`. They create temporary data by default. Benchmark also accepts `--duration`, `--json` and `--out file.json`. A custom video still uses demo subtitle material.
+- **Benchmark** uploads the same clip and supplied subtitles into fresh projects. The first run uses an empty cache by default. Later runs reuse it. Compare p50/p95, cache hits, and warnings. Both scripts accept `--quality`, `--video`, `--keep` and `--data-dir`. They create temporary data by default. Benchmark also accepts `--duration`, `--json` and `--out file.json`. A custom video still uses demo subtitle material.
 - **Interface** uses `tsc --noEmit` and Vite. Check the served production bundle after UI edits. For development, `npm run dev` runs on port 5173 with `/api` proxied to `127.0.0.1:8000`.
 
-### Results on 2026-12-30
+### Historical results on 2026-12-30
 
 **Unreleased render and subtitle update.** Windows, RTX 2070, FFmpeg 9.0.2. All 123 tests passed including an actual NVENC export, simulated hardware failure, identical concurrent imports and millisecond fade comparisons. The hardware test skips when NVENC is unavailable. The production web build passed. A browser check covered both languages, cached CUDA transcription and GPU export with the file picker redirected to a test path. The six-second H.264 export passed QC. Three-variant offline smoke passed with warnings for placeholder voices, speech fit, unavailable back-ASR weights in the isolated cache and original loudness. The three-run placeholder benchmark measured median analysis, clean and edited times of 132, 1,106 and 955 ms.
 
@@ -368,30 +360,28 @@ The original phases overlap. Core editing and local product features shipped bef
 
 | Phase | Current position | Next evidence needed |
 |---|---|---|
-| 0. Evaluation and rights | Synthetic fixtures and consent records exist. | Assemble 100 authorized RU/EN clips spanning formats, accents, noise, music and overlap. Label words and timings. Document permissions, retention, cost and evaluation criteria. |
+| 0. Evaluation and rights | Synthetic fixtures exist. | Assemble 100 authorized RU/EN clips spanning formats, accents, noise, music and overlap. Label words and timings. Document permissions, retention, cost and evaluation criteria. |
 | 1. Core workflow | The local API and studio cover editing. Source adds deletion with cache tracking and a full library reset. v0.2.0 puts clean export beside the preview and adds waveform scrubbing. Version 0.1.1 adds long imports and windowed ASR. | Check keyboard and dense marker navigation across browsers. Run the corpus and a complete six-hour stream through analysis, correction, export and QC. Measure disk use and missed or repeated words near window boundaries. |
 | 2. Quality and speed | Source adds automatic CUDA, shared analysis work, indexed subtitle processing, faster fades and optional H.264 NVENC. | Compare CPU and GPU timing, recall and alignment on long RU/EN recordings. Validate Linux GPU setup, low-memory fallback, variable frame rates and 4K exports across drivers. |
 | 3. Product delivery | v0.2.1 uses browser launch. v0.3.0 adds desktop windows on Windows and Linux. | Test native ARM64 startup, file manager launch, Save As, cancel, overwrite protection, upgrades and removal on clean desktops. Assess Windows installer signing. |
-| 4. Ongoing tuning | Benchmark scripts provide a repeatable baseline. | Track regressions against a fixed corpus and native-speaker ratings. Record hardware, models, provider, cost and sample counts with results. |
+| 4. Ongoing tuning | Benchmark scripts provide a repeatable baseline. | Track regressions against a fixed corpus and native-speaker ratings. Record hardware, models, runtime and sample counts with results. |
+
+The [six-hour audit backlog](FIX.md) details deferred items 5–12 and their verification criteria. The current source implements items 1–4. Real six-hour speech recognition, export and listening checks remain outstanding.
 
 ### Evaluation goals
 
 | Proposed target | Evidence outstanding |
 |---|---|
 | Warm p95 ≤ 30 s for a 60 s 1080p single-speaker clip on a mid-range GPU | Full pipeline with real speech and a documented GPU baseline |
-| ≥ 90% first-candidate fit | Representative synthetic speech providers and timings. The placeholder example scores 50%. |
-| ≥ 95% back-ASR word recall | Real synthesized speech across both languages |
 | Mean opinion score ≥ 4.0/5 and jarring artifacts < 2% | Blinded listening by native speakers with consistent scoring |
 
 ### Engineering options under consideration
 
 - **Recognition and context.** Evaluate overlapping 10–30 s speech chunks, batching, larger Whisper models and language-specific forced alignment. Compare a context classifier such as XLM-R or ruBERT against the current rules. Use separate RU/EN error sets for homographs, inflections and mixed speech.
-- **Word choice and pronunciation.** Review the starter phrase bank with native speakers. Rank by duration, intensity, register, grammar and stress. Audition Russian case, aspect, vowel reduction and consonants, plus English contractions and stress. Test pronunciation dictionaries and provider controls before expanding the bank.
-- **Voice and mix.** Compare licensed cloud and self-hosted options for timing, quality, cost, privacy and allowed use. Candidates include Azure, Google, ElevenLabs, XTTS and F5-TTS. Diarization, voice conversion, prosody matching, source separation and room-tone/EQ matching are deferred. Only consider voice matching with documented consent and provenance.
-- **Performance.** Profile before moving hot paths to Rust or C++. Consider a faster draft analysis pass, reusable phrase takes, targeted alignment, selective separation, GPU batching, quantization and warm model workers when justified by the measurements.
+- **Performance.** Profile before moving hot paths to Rust or C++. Consider a faster draft analysis pass, targeted alignment, selective separation, GPU batching, quantization and warm model workers when justified by the measurements.
 - **Deployment.** Live input, external thumbnail scanning, authentication, multi-tenancy, durable queues, PostgreSQL, object storage, worker scaling, tracing and cost tracking are outside the current desktop implementation. Revisit only with a deployment requirement.
 
-Process authorized material and limit retention of media and voice records. Review noisy or overlapping speech manually. Provider availability, model accuracy and moderation outcomes can change. A successful export cannot guarantee platform acceptance.
+Process authorized material and limit retention of media and transcripts. Review noisy or overlapping speech manually. Model accuracy and moderation outcomes can change. A successful export cannot guarantee platform acceptance.
 
 ## Change history
 
@@ -399,6 +389,8 @@ For each program update, revise the affected sections above and both GitHub guid
 
 | Date | Revision | Change and verification |
 |---|---|---|
+| 2026-12-31 | v0.4.0 · Windows large file crash | Disabled WebView2 request interception after two identical out-of-memory reports. Added import percentage, playback loading feedback and retry. Restart from source and reimport a missing project. No data migration. Checked the Windows desktop smoke test with and without the fix, production build and sequential playback of generated one-minute and 4.5-hour files. The long file was padded to 15,455,941,926 bytes. Upload progress and a seek to 4:29:10 worked. 106 tests passed. Checked simulated buffering, player retry and invalid upload feedback. Recognition was stubbed. Real high-resolution playback and Linux remain unverified. |
+| 2026-12-31 | v0.4.0 · stream audit 1–4 | Removed bleeps and speech insertion/replacement. Aligned analysis and mixing, added clock QC, window checkpoints, pause/cancel and restart recovery, plus zoom, panning, grouped markers and waveform detail. No manual database migration. Review converted edits and rerun old automatic transcripts. 106 tests passed, including 600 separate mutes and a late audio start. The production UI build, smoke renders, three short benchmark runs and synthetic six-hour timeline passed on Windows. The unedited smoke export warned about original loudness. Full-length real ASR/export and Linux remain unverified. Interrupted renders need a new export. Items 5–12 are listed in [FIX.md](FIX.md). |
 | 2026-12-31 | v0.3.0 release documentation | Restored the v0.2.0 title and bilingual notes format. Updated both manuals with installation, architecture selection and upgrade instructions. Checked guide links, setup commands and download URLs against the release. No software or data migration. The original tag retains earlier manuals, so the release links use the revised documentation commit. |
 | 2026-12-31 | v0.3.0 Linux packaging revision 1 | Supersedes both earlier archive layouts. One launcher plus the application tree for ZIP, tar.gz and DEB on amd64 and arm64. Extract into a fresh directory or upgrade via APT. No data migration. Repaired the release text on GitHub and recorded the UTF-8 bilingual commit rule. Published all six Linux packages after [verification](#verification). Shell syntax, workflow parsing, 131 tests and three offline renders passed with QC warnings for test voices, fit, back-ASR and loudness. Verified bilingual release text and commit subjects on GitHub. Native ARM64 and graphical file managers remain unverified. |
 | 2026-12-31 | Linux archive correction for v0.3.0 | Replaced the two-script archive layout with one Linux x64 executable in each archive. Existing data directories remain valid. No migration. Use the DEB for ARM64. Local shell syntax and workflow checks passed. Published both replacement archives from `15761dc` after [Ubuntu checks](https://github.com/TheDragon69/BANCUT/actions/runs/52894735142) verified single-file contents, permissions, identical executables, first launch and repeat startup under Xvfb with the import control loaded. Verified both SHA-256 digests on GitHub. Windows, DEB and the original tag remain unchanged. Graphical file manager behavior varies. |

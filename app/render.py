@@ -1,47 +1,33 @@
-"""Render pipeline: TTS fitting, FFmpeg mix, video copy or NVENC, stems, captions and QC."""
+"""Render pipeline: FFmpeg mix, video copy or NVENC, stems, captions and QC."""
 
 from __future__ import annotations
 
 import json
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
 from . import captions as captions_mod
-from . import cache, config, db, ffmpeg
+from . import config, db, ffmpeg
 from .destination import Destination
 from .models import (
-    CleanAction,
     Container,
-    FitInfo,
     Project,
     QCReport,
     QCCheck,
     RenderOutputs,
     RenderRecord,
-    Slot,
     VideoEncoder,
-    Voice,
 )
-from .planner import compute_plan_hash, effective_action, effective_text, tts_slots
-from .textutil import tidy_caption
-from . import tts as tts_mod
+from .planner import compute_plan_hash, effective_action
 
-DUCK_GAIN = 0.22
-BLEEP_FREQ = 1000
-BLEEP_GAIN = 0.22
-FADE_TTS = 0.012
-FADE_BLEEP = 0.008
 MUTE_EDGE_GAIN = 0.40
 MUTE_FADE_SECONDS = 0.100
 MUTE_OUTER_SECONDS = 0.025
 CLICK_THRESHOLD = 0.30
-MAX_TTS_WORKERS = 4
-BACK_ASR_TARGET = 0.95
-
 ProgressCb = Callable[[float, str], None]
 
 
@@ -84,55 +70,26 @@ def resolve_container(project: Project, requested: str | None,
     raise RenderError(f"Unsupported container '{requested}'.")
 
 
-def _envelope_expr(regions: list[tuple[float, float, float]], ramp: float = 0.015) -> str:
-    if len(regions) > 8:
-        ordered = sorted(regions)
-        mid = len(ordered) // 2
-        # Preserve the earliest matching edit at touching boundaries.
-        left = _envelope_expr(ordered[:mid], ramp)
-        right = _envelope_expr(ordered[mid:], ramp)
-        return f"if(lte(t,{ordered[mid - 1][1]:.4f}),{left},{right})"
-    expr = "1"
-    for start, end, gain in reversed(sorted(regions)):
-        dur = max(0.0, end - start)
-        r = min(ramp, dur / 3.0)
-        if r <= 0.0005:
-            inner = f"{gain:.4f}"
-        else:
-            inner = (
-                f"if(lt(t,{start + r:.4f}),1+({gain - 1.0:.4f})*(t-{start:.4f})/{r:.4f},"
-                f"if(gt(t,{end - r:.4f}),{gain:.4f}+(1-{gain:.4f})*(t-{end - r:.4f})/{r:.4f},{gain:.4f}))"
-            )
-        expr = f"if(between(t,{start:.4f},{end:.4f}),{inner},{expr})"
-    return expr
-
-
 def _clean_envelope(project: Project, edits: list[dict]) -> str:
     """Fade each muted word independently, even within a grouped edit."""
     detections = {d.id: d for d in project.detections}
     curves: list[tuple[float, float, str]] = []
     for edit in edits:
-        mute = edit["kind"] == "mute"
         intervals = []
-        if mute:
-            for key in edit["slot"].detection_ids:
-                word = detections.get(key)
-                if word and word.end > word.start:
-                    intervals.append((word.start, word.end))
+        for key in edit["slot"].detection_ids:
+            word = detections.get(key)
+            if word and word.end > word.start:
+                intervals.append((word.start, word.end))
         if not intervals:
             intervals.append((edit["start"], edit["end"]))
         for start, end in intervals:
             # Signed distance from the closest edge, negative inside the word.
             distance = f"(abs(t-{(start + end) / 2:.6f})-{(end - start) / 2:.6f})"
-            if mute:
-                fade = min(MUTE_FADE_SECONDS, (end - start) / 4)
-                inner = MUTE_EDGE_GAIN / fade
-                outer = (1 - MUTE_EDGE_GAIN) / MUTE_OUTER_SECONDS
-                slope = f"if(between(t,{start:.6f},{end:.6f}),{inner:.6f},{outer:.6f})"
-                curve = f"clip({MUTE_EDGE_GAIN}+{distance}*{slope},0,1)"
-            else:
-                # A bleep or replacement must still fully mask the source voice.
-                curve = f"clip(({distance}-0.001)/0.015,0,1)"
+            fade = min(MUTE_FADE_SECONDS, (end - start) / 4)
+            inner = MUTE_EDGE_GAIN / fade
+            outer = (1 - MUTE_EDGE_GAIN) / MUTE_OUTER_SECONDS
+            slope = f"if(between(t,{start:.6f},{end:.6f}),{inner:.6f},{outer:.6f})"
+            curve = f"clip({MUTE_EDGE_GAIN}+{distance}*{slope},0,1)"
             padding = MUTE_OUTER_SECONDS + 0.001  # also cover expression rounding
             curves.append((start - padding, end + padding, curve))
 
@@ -167,28 +124,7 @@ def _build_edits(project: Project, variant: str) -> list[dict]:
         if slot.start < previous_end - 0.001:
             raise RenderError(f"Slot {slot.id} overlaps another edited span. Move or shorten one of them.")
         previous_end = max(previous_end, slot.end)
-        if action in ("mute", "bleep"):
-            kind = action
-            text = ""
-        elif action in ("substitute", "dub", "insert"):
-            text = effective_text(slot, variant)
-            if not text:
-                field = "clean_text (substitute)" if action == "substitute" else "dub_text"
-                raise RenderError(f"Slot {slot.id} uses '{action}' but {field} is empty.")
-            kind = "tts"
-        else:  # pragma: no cover - guarded by Literal types
-            raise RenderError(f"Unknown action '{action}'.")
-        edits.append(
-            {
-                "slot": slot,
-                "action": action,
-                "kind": kind,
-                "text": text,
-                "start": float(slot.start),
-                "end": float(slot.end),
-                "gain": DUCK_GAIN if action == "insert" else 0.0,
-            }
-        )
+        edits.append({"slot": slot, "action": action, "start": slot.start, "end": slot.end})
     return edits
 
 
@@ -209,7 +145,7 @@ def _video_signature(info: dict) -> dict:
 
 
 def _nvenc_options(src: Path, info: dict) -> tuple[list[str], list[str]]:
-    """Test the actual decoder/encoder pair before synthesis or opening outputs."""
+    """Test the actual decoder/encoder pair before opening outputs."""
     stream = _video_stream(info)
     if (stream.get("color_transfer") in {"smpte2084", "arib-std-b67"}
             or any(side.get("rotation") for side in stream.get("side_data_list", []))
@@ -254,137 +190,24 @@ def _render_edited(
         progress(0.06, "Checking NVIDIA hardware encoding")
         src_info = ffmpeg.stream_info(src)
         decode, encode = _nvenc_options(src, src_info)
-    fits: dict[str, FitInfo] = {}
-    engines: set[str] = set()
-
-    tts_edits = [e for e in edits if e["kind"] == "tts"]
-    if tts_edits:
-        project_provider = tts_mod.resolve_provider(project)
-        consent_ok: dict[str, bool] = {}
-
-        def _prepare(edit: dict) -> tuple[Voice, FitInfo]:
-            slot: Slot = edit["slot"]
-            voice = tts_mod.resolve_voice(project, slot, project_provider)
-            if voice.requires_consent:
-                if voice.id not in consent_ok:
-                    consent_ok[voice.id] = tts_mod.voice_has_valid_consent(voice.id)
-                if not consent_ok[voice.id]:
-                    raise RenderError(f"Voice '{voice.display_name}' requires a valid consent record before synthesis.")
-            fit = tts_mod.fit_slot_audio(project, slot, voice, edit["text"], quality, project_dir(project.id))
-            return voice, fit
-
-        # Spans are independent: synthesize/fit them in parallel instead of one after another.
-        workers = min(MAX_TTS_WORKERS, len(tts_edits))
-        progress(0.10, f"Synthesizing {len(tts_edits)} span(s) with up to {workers} worker(s)")
-        pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="bancut-tts")
-        try:
-            future_map = {pool.submit(_prepare, edit): edit for edit in tts_edits}
-            completed = 0
-            next_update = 0.0
-            for fut in as_completed(future_map):
-                edit = future_map[fut]
-                slot: Slot = edit["slot"]
-                try:
-                    voice, fit = fut.result()
-                except Exception:
-                    for pending in future_map:
-                        pending.cancel()
-                    raise
-                edit["fit"] = fit
-                edit["voice"] = voice
-                edit["audio_path"] = project_dir(project.id) / fit.audio_file
-                fits[slot.id] = fit
-                engines.add(fit.provider)
-                completed += 1
-                # Cached takes can finish in bursts. Each update rewrites the
-                # entire project, so coalesce them and always flush the last one.
-                if completed == len(tts_edits) or time.monotonic() >= next_update:
-                    progress(
-                        0.10 + 0.45 * completed / len(tts_edits),
-                        f"Synthesized {slot.id} ({completed}/{len(tts_edits)})",
-                    )
-                    db.update_slot_fits(project.id, fits)
-                    next_update = time.monotonic() + 0.25
-        finally:
-            pool.shutdown(wait=False, cancel_futures=True)
-    else:
-        engines.add("none")
-
-    record.provider = ",".join(sorted(engines))
-    db.update_render(project.id, record)
-
     progress(0.60, "Building FFmpeg mix graph")
-    regions = [(e["start"], e["end"], e["gain"]) for e in edits]
-    input_edits = [e for e in edits if e["kind"] in ("bleep", "tts")]
-
-    args: list[str] = [*decode, "-i", str(src)]
-    filter_parts: list[str] = []
-    orig_chain = (
-        "[0:a:0]aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
-    )
-    if regions:
-        if variant == "clean":
-            # Evaluate gain every millisecond, independently of codec frame size.
-            orig_chain += ",asetnsamples=n=48:p=0"
-            envelope = _clean_envelope(project, edits)
-        else:
-            envelope = _envelope_expr(regions)
-        orig_chain += f",volume=volume='{envelope}':eval=frame"
-    orig_chain += "[orig];"
-    filter_parts.append(orig_chain)
-    filter_parts.append("[orig]asplit=2[orig_mix][orig_stem];")
-
-    insert_split_labels: list[str] = []
-    for j, edit in enumerate(input_edits):
-        input_idx = j + 1
-        dur = max(0.02, edit["end"] - edit["start"])
-        delay_ms = int(round(edit["start"] * 1000))
-        if edit["kind"] == "bleep":
-            args += ["-f", "lavfi", "-t", f"{dur + 0.05:.4f}", "-i", f"sine=frequency={BLEEP_FREQ}:sample_rate=48000"]
-            fade = min(FADE_BLEEP, dur / 3.0)
-            chain = (
-                f"[{input_idx}:a]atrim=0:{dur:.4f},asetpts=PTS-STARTPTS,"
-                f"afade=t=in:st=0:d={fade:.4f},afade=t=out:st={max(0.0, dur - fade):.4f}:d={fade:.4f},"
-                f"volume={BLEEP_GAIN},adelay={delay_ms}|{delay_ms}"
-            )
-        else:
-            wav_path: Path = edit["audio_path"]
-            args += ["-i", str(wav_path)]
-            actual = min(dur, ffmpeg.wav_duration(wav_path))
-            fade = min(FADE_TTS, max(0.004, actual / 3.0))
-            chain = (
-                f"[{input_idx}:a]atrim=0:{dur:.4f},asetpts=PTS-STARTPTS,"
-                f"afade=t=in:st=0:d={fade:.4f},afade=t=out:st={max(0.0, actual - fade):.4f}:d={fade:.4f},"
-                f"volume=1.0,adelay={delay_ms}|{delay_ms}"
-            )
-        filter_parts.append(f"{chain},asplit=2[s{j}a][s{j}b];")
-        insert_split_labels.append((f"[s{j}a]", f"[s{j}b]"))
-
+    args = [*decode, "-i", str(src)]
+    orig_chain = f"[0:a:0]{ffmpeg.audio_clock(48000)},aformat=sample_fmts=fltp:channel_layouts=stereo"
+    if edits:
+        envelope = _clean_envelope(project, edits)
+        orig_chain += f",asetnsamples=n=48:p=0,volume=volume='{envelope}':eval=frame"
     loudnorm = (
         f"loudnorm=I={project.target_lufs:.1f}:TP={project.max_true_peak - 0.5:.1f}:LRA=11,"
         "aresample=48000"
     )
-    if input_edits:
-        main_labels = "[orig_mix]" + "".join(a for a, _ in insert_split_labels)
-        filter_parts.append(
-            f"{main_labels}amix=inputs={len(input_edits) + 1}:normalize=0:duration=first:dropout_transition=0[mixed_pre];"
-        )
-        if len(input_edits) == 1:
-            filter_parts.append("[s0b]anull[ins_stem];")
-        else:
-            stem_labels = "".join(b for _, b in insert_split_labels)
-            filter_parts.append(
-                f"{stem_labels}amix=inputs={len(input_edits)}:normalize=0:duration=longest:dropout_transition=0[ins_stem];"
-            )
-        filter_parts.append(f"[mixed_pre]{loudnorm},asplit=2[mix_a][mix_w];")
-    else:
-        filter_parts.append(f"[orig_mix]{loudnorm},asplit=2[mix_a][mix_w];")
-    filter_complex = "".join(filter_parts)
+    filter_complex = (
+        f"{orig_chain},asplit=2[orig_mix][orig_stem];"
+        f"[orig_mix]{loudnorm},asplit=2[mix_a][mix_w]"
+    )
 
     video_out = output_file or render_dir / f"video.{container}"
     mix_out = render_dir / "mix.wav"
     stem_orig_out = render_dir / "stem_original.wav"
-    stem_ins_out = render_dir / "stem_inserts.wav"
 
     audio_codec = ["-c:a", "libopus", "-b:a", "160k"] if container == "webm" else ["-c:a", "aac", "-b:a", "192k"]
     if len(filter_complex) > 16000:
@@ -406,9 +229,6 @@ def _render_edited(
         "-map", "[orig_stem]", "-c:a", "pcm_s16le", str(stem_orig_out),
         "-map", "[mix_w]", "-c:a", "pcm_s16le", str(mix_out),
     ]
-    if input_edits:
-        args += ["-map", "[ins_stem]", "-c:a", "pcm_s16le", str(stem_ins_out)]
-
     progress(0.68, "Mixing audio and encoding H.264 on GPU (NVENC)" if src_info else "Mixing audio and muxing copied video")
     ffmpeg.ffmpeg(args, timeout=None)
     if not video_out.exists():
@@ -417,18 +237,14 @@ def _render_edited(
     return {
         "edits": edits,
         "src_info": src_info,
-        "fits": fits,
-        "has_inserts": bool(input_edits),
         "video_out": video_out,
         "mix_out": mix_out,
         "stem_orig_out": stem_orig_out,
-        "stem_ins_out": stem_ins_out if input_edits else None,
-        "engines": engines,
     }
 
 
 def _render_adult(project: Project, container: Container, render_dir: Path, progress: ProgressCb) -> dict:
-    """Adult master: original streams, no audio edits, no synthesis."""
+    """Adult master: original streams, no audio edits."""
     media = project.media
     src = project_dir(project.id) / project.source_path
     ext = container
@@ -457,14 +273,10 @@ def _render_adult(project: Project, container: Container, render_dir: Path, prog
         raise RenderError("FFmpeg did not produce the adult master.")
     return {
         "edits": [],
-        "fits": {},
-        "has_inserts": False,
         "video_out": video_out,
         "mix_out": None,
         "stem_orig_out": None,
-        "stem_ins_out": None,
         "audio_copied": audio_copy_ok,
-        "engines": {"none"},
     }
 
 
@@ -489,19 +301,9 @@ def _write_qc_md(qc: QCReport, project: Project, record: RenderRecord) -> str:
     for key, value in qc.metrics.items():
         lines.append(f"- **{key}**: {value}")
     if qc.spans:
-        lines += [
-            "",
-            "## Synthesized spans",
-            "",
-            "| Slot | Start | Text | Natural (s) | Slot (s) | Tempo | Status | First candidate |",
-            "|---|---:|---|---:|---:|---:|---|---|",
-        ]
+        lines += ["", "## Muted spans", "", "| Slot | Start | End |", "|---|---:|---:|"]
         for span in qc.spans:
-            lines.append(
-                f"| {span.get('slot_id')} | {span.get('start')} | {str(span.get('text', '')).replace('|', '/')} | "
-                f"{span.get('natural_duration')} | {span.get('slot_duration')} | {span.get('tempo')} | "
-                f"{span.get('status')} | {span.get('first_candidate_fit')} |"
-            )
+            lines.append(f"| {span['slot_id']} | {span['start']} | {span['end']} |")
     if qc.warnings:
         lines += ["", "## Warnings", ""] + [f"- {w}" for w in qc.warnings]
     lines.append("")
@@ -529,16 +331,6 @@ def _build_qc(
         checks.append(QCCheck(id=check_id, label=label, status=status, detail=detail, value=value))
         if status in ("warn", "fail"):
             warnings.append(detail)
-
-    # --- voice consent
-    tts_edits = [e for e in details["edits"] if e["kind"] == "tts"]
-    consent_problem = None
-    for edit in tts_edits:
-        voice = edit.get("voice")
-        if voice and voice.requires_consent and not tts_mod.voice_has_valid_consent(voice.id):
-            consent_problem = voice.display_name
-    add("consent", "Voice consent", "fail" if consent_problem else ("pass" if tts_edits or not is_adult else "pass"),
-        f"Voice '{consent_problem}' lacks a valid consent record." if consent_problem else "No consent-restricted voice is used without a valid record.")
 
     # Probe the video while FFmpeg scans the exported audio. Reuse the same
     # output probe for duration instead of opening the whole container again.
@@ -613,57 +405,20 @@ def _build_qc(
             "Original audio stream copied bit-for-bit." if copied_audio else
             "Source audio codec is not valid in the chosen container; audio was re-encoded for the adult master.")
 
-    # --- TTS fits
-    span_rows: list[dict] = []
-    for edit in details["edits"]:
-        row = {
-            "slot_id": edit["slot"].id,
-            "start": round(edit["start"], 3),
-            "end": round(edit["end"], 3),
-            "action": edit["action"],
-            "text": edit["text"],
-            "kind": edit["kind"],
-        }
-        if edit["kind"] == "tts" and edit.get("fit"):
-            fit: FitInfo = edit["fit"]
-            row.update(
-                {
-                    "voice_id": fit.voice_id,
-                    "provider": fit.provider,
-                    "natural_duration": fit.natural_duration,
-                    "slot_duration": fit.slot_duration,
-                    "tempo": fit.tempo,
-                    "status": fit.status,
-                    "overflow": fit.overflow,
-                    "chosen_rate_pct": fit.chosen_rate_pct,
-                    "first_candidate_fit": fit.first_candidate_fit,
-                }
-            )
-        span_rows.append(row)
+    if mix_out and mix_out.exists():
+        mix_duration = ffmpeg.wav_duration(mix_out)
+        expected = (project.analysis or {}).get("audio_duration", src_duration)
+        drift = abs(mix_duration - expected)
+        gap = loud.get("clock_gap")
+        status = "fail" if drift > .05 or gap else ("pass" if gap is False else "warn")
+        add("audio_clock", "Audio timeline", status,
+            f"Mix {mix_duration:.3f}s, analysis {expected:.3f}s, output discontinuity: {gap}.",
+            value=round(drift, 3))
 
-    if tts_edits:
-        too_long = [e["slot"].id for e in tts_edits if e["fit"].status == "too_long"]
-        if too_long:
-            add("tts_fits", "Speech fits slots", "warn",
-                f"{len(too_long)} span(s) needed more than +10% speed-up and were trimmed: {', '.join(too_long)}. Pick a shorter phrase or extend the slot.",
-                value=len(too_long))
-        else:
-            fitted = sum(1 for e in tts_edits if e["fit"].status == "fitted")
-            add("tts_fits", "Speech fits slots", "pass",
-                f"All {len(tts_edits)} synthesized span(s) fit their slots ({fitted} via pitch-preserving stretch ≤ +10%).",
-                value=len(tts_edits))
-        first_rate = sum(1 for e in tts_edits if e["fit"].first_candidate_fit) / len(tts_edits)
-        add("first_candidate_fit", "First-candidate fit rate", "pass" if first_rate >= 0.9 else "warn",
-            f"{first_rate * 100:.0f}% of spans fit on the first (rate 0) take; target is ≥ 90%.", value=round(first_rate, 3))
-        providers = sorted({e["fit"].provider for e in tts_edits})
-        if "placeholder" in providers:
-            add("tts_provider", "Speech provider", "warn",
-                "Placeholder tone voice was used for at least one span; assign a real TTS provider for distribution.")
-        else:
-            add("tts_provider", "Speech provider", "pass", f"Synthesized with: {', '.join(providers)}.")
-    elif not is_adult:
-        add("tts_fits", "Speech fits slots", "skipped", "No synthesized speech.")
-        add("first_candidate_fit", "First-candidate fit rate", "skipped", "No synthesized speech.")
+    span_rows = [
+        {"slot_id": e["slot"].id, "start": e["start"], "end": e["end"], "action": "mute", "kind": "mute"}
+        for e in details["edits"]
+    ]
 
     # --- click check
     if mix_out and mix_out.exists() and details["edits"]:
@@ -684,55 +439,13 @@ def _build_qc(
         if hits:
             words = sorted({h["text"] for h in hits})
             add("captions", "Clean captions", "warn",
-                f"{len(hits)} flagged word(s) remain in clean captions: {', '.join(words)}. Check spans left as 'keep' or substituted text.",
+                f"{len(hits)} flagged word(s) remain in clean captions: {', '.join(words)}. Check transcript timing.",
                 value=len(hits))
         else:
             add("captions", "Clean captions", "pass", f"{len(cues)} cue(s) written; no flagged words remain.", value=len(cues))
     else:
         add("captions", "Captions", "pass",
             f"{len(cues)} cue(s) written with {n_slots_caption} edited span(s) applied.", value=len(cues))
-
-    # --- back-ASR intelligibility check (optional heavy model, only on synthesized spans)
-    from . import asr as asr_mod
-
-    back_asr_mean: float | None = None
-    if not tts_edits:
-        add("back_asr", "Back-ASR intelligibility check", "skipped", "No synthesized speech.")
-    elif not asr_mod.asr_available():
-        add("back_asr", "Back-ASR intelligibility check", "skipped",
-            "Speech recognition unavailable; automated word-recognition check was not run.")
-    else:
-        try:
-            recalls: list[float] = []
-            misses: list[str] = []
-            recognized: dict[tuple[str, str], str] = {}
-            for edit in tts_edits:
-                audio_path = edit.get("audio_path")
-                if not audio_path or not Path(audio_path).exists():
-                    continue
-                language = edit["slot"].language
-                key = (cache.file_hash(audio_path), language)
-                if key not in recognized:
-                    recognized[key] = asr_mod.back_transcribe(str(audio_path), language)
-                heard = recognized[key]
-                recall = asr_mod.word_recall(edit["text"], heard)
-                recalls.append(recall)
-                if recall < BACK_ASR_TARGET:
-                    misses.append(f"{edit['slot'].id} ({recall * 100:.0f}%: heard '{heard or '—'}')")
-            if recalls:
-                back_asr_mean = round(sum(recalls) / len(recalls), 4)
-                status = "pass" if min(recalls) >= BACK_ASR_TARGET else "warn"
-                detail = (
-                    f"Mean word recall {back_asr_mean * 100:.0f}% across {len(recalls)} span(s) "
-                    f"(target ≥ {BACK_ASR_TARGET * 100:.0f}%)."
-                )
-                if misses:
-                    detail += " Below target: " + "; ".join(misses) + ". Try a clearer voice or longer slot."
-                add("back_asr", "Back-ASR intelligibility check", status, detail, value=back_asr_mean)
-            else:
-                add("back_asr", "Back-ASR intelligibility check", "skipped", "No fitted span audio was available to check.")
-        except Exception as exc:
-            add("back_asr", "Back-ASR intelligibility check", "warn", f"Back-ASR check could not run: {exc}")
 
     if any(c.status == "fail" for c in checks):
         overall = "fail"
@@ -748,11 +461,9 @@ def _build_qc(
         "source_duration_s": src_duration,
         "output_duration_s": out_duration,
         "edited_spans": len(details["edits"]),
-        "tts_spans": len(tts_edits),
         "render_time_s": round(duration_ms / 1000.0, 2),
         "video_codec": out_sig.get("codec"),
         "video_encoder": record.video_encoder,
-        "back_asr_recall": back_asr_mean,
     }
     return QCReport(
         overall=overall,
@@ -833,7 +544,6 @@ def render_project(
             srt=rel(srt_path),
             vtt=rel(vtt_path),
             stem_original=rel(details.get("stem_orig_out")),
-            stem_inserts=rel(details.get("stem_ins_out")),
             mix=rel(details.get("mix_out")),
             qc_json=rel(qc_json_path),
             qc_md=rel(qc_md_path),

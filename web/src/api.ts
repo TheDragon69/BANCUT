@@ -1,7 +1,6 @@
 import { currentLang, translate } from './i18n';
 import type {
   CaptionsPreview,
-  Consent,
   Container,
   VideoEncoder,
   Health,
@@ -11,8 +10,6 @@ import type {
   ProjectSummary,
   RenderRecord,
   Transcript,
-  Voice,
-  Phrasebank,
   CacheStats,
 } from './types';
 
@@ -86,13 +83,30 @@ export const api = {
   health: () => request<Health>('/api/health'),
   cacheStats: () => request<CacheStats>('/api/cache/stats'),
   clearCacheAndProjects: () => request<void>('/api/cache-and-projects', { method: 'DELETE' }),
-  clearTtsCache: () => request<{ removed: number }>('/api/cache/tts', { method: 'DELETE' }),
 
   listProjects: () => request<ProjectSummary[]>('/api/projects'),
   getProject: (id: string) => request<Project>(`/api/projects/${id}`),
-  createProject: (video: File, title: string, languageHint: string) => {
+  createProject: (video: File, title: string, languageHint: string, onProgress: (percent: number) => void) => {
     const query = new URLSearchParams({ filename: video.name, title, language_hint: languageHint });
-    return request<{ project: Project; job: Job }>(`/api/projects/video?${query}`, { method: 'POST', body: video });
+    // Pass the File through directly. XHR exposes upload progress without reading it into JS.
+    return new Promise<{ project: Project; job: Job }>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `/api/projects/video?${query}`);
+      xhr.responseType = 'json';
+      xhr.upload.onprogress = event => {
+        if (event.lengthComputable && event.total) onProgress(Math.floor(event.loaded / event.total * 100));
+      };
+      xhr.onerror = xhr.onabort = () => reject(new ApiError(0, translate(currentLang(), 'api.networkErrorShort')));
+      xhr.onload = () => {
+        if (xhr.status === 201 && xhr.response?.project && xhr.response?.job) {
+          resolve(xhr.response);
+        } else {
+          const { message, details } = extractDetail(xhr.response);
+          reject(new ApiError(xhr.status, message, details));
+        }
+      };
+      xhr.send(video);
+    });
   },
   patchProject: (id: string, patch: Record<string, unknown>) => request<Project>(`/api/projects/${id}`, json('PATCH', patch)),
   deleteProject: (id: string) => request<void>(`/api/projects/${id}`, { method: 'DELETE' }),
@@ -112,6 +126,11 @@ export const api = {
   },
   getWaveform: (id: string) => request<number[]>(`/api/projects/${id}/waveform`),
 
+  waveformRange: (id: string, start: number, end: number, buckets: number, signal: AbortSignal) =>
+    request<number[]>(`/api/projects/${id}/waveform?start=${start}&end=${end}&buckets=${buckets}`, { signal }),
+  stopAnalysis: (id: string, command: 'pause' | 'cancel') =>
+    request<{ requested: string }>(`/api/jobs/${id}/${command}`, { method: 'POST' }),
+
   startRender: (projectId: string, container: Container | 'auto', video_encoder: VideoEncoder) =>
     request<{ job: Job; render: RenderRecord } | undefined>(
       `/api/projects/${projectId}/render`,
@@ -127,33 +146,6 @@ export const api = {
   getCaptions: (projectId: string) =>
     request<CaptionsPreview>(`/api/projects/${projectId}/captions?variant=clean`),
 
-  listVoices: () => request<Voice[]>('/api/voices'),
-  createVoice: (body: {
-    display_name: string;
-    provider_voice: string;
-    language: Language;
-    gender: string;
-    style: string;
-    description: string;
-    requires_consent: boolean;
-  }) => request<Voice>('/api/voices', json('POST', body)),
-  deleteVoice: (voiceId: string) => request<void>(`/api/voices/${encodeURIComponent(voiceId)}`, { method: 'DELETE' }),
-  listConsents: () => request<Consent[]>('/api/consents'),
-  addConsent: (
-    voiceId: string,
-    body: {
-      signer: string;
-      subject: string;
-      scope: string;
-      evidence: string;
-      signed_at: string | null;
-      expires_at: string | null;
-      notes: string;
-    },
-  ) => request<Consent>(`/api/voices/${encodeURIComponent(voiceId)}/consents`, json('POST', body)),
-  deleteConsent: (consentId: string) => request<void>(`/api/consents/${consentId}`, { method: 'DELETE' }),
-
-  getPhrasebank: () => request<Phrasebank>('/api/phrasebank'),
 };
 
 export function sourceUrl(projectId: string): string {
