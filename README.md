@@ -10,6 +10,8 @@ You get one video and separate SRT and WebVTT subtitles. By default, FFmpeg copi
 
 ## Download v0.3.0
 
+[Desktop startup checks](https://github.com/TheDragon69/BANCUT/actions/runs/52892875783) passed on Windows x64 and Ubuntu 24.04.
+
 | System | Installer | Archive |
 |---|---|---|
 | Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.3.0/BANCUT-0.3.0-Windows-x64.zip) |
