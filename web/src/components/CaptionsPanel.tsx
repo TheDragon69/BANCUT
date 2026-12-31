@@ -1,64 +1,45 @@
 import Icon from './Icon';
 import { useI18n } from '../i18n';
-import { useEffect, useState } from 'react';
+import CueList from './CueList';
+import { useState } from 'react';
 import { api, errorLines } from '../api';
-import type { CaptionsPreview } from '../types';
 
 interface Props {
   projectId: string;
+  onSeek: (time: number) => void;
   refreshToken: string;
 }
 
-export default function CaptionsPanel({ projectId, refreshToken }: Props) {
+export default function CaptionsPanel({ projectId, refreshToken, onSeek }: Props) {
   const { t } = useI18n();
   const [format, setFormat] = useState<'srt' | 'vtt'>('srt');
-  const [data, setData] = useState<CaptionsPreview | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
+  const full = async (copy: boolean) => {
     setLoading(true);
-    api
-      .getCaptions(projectId)
-      .then((res) => {
-        if (!cancelled) {
-          setData(res);
-          setError(null);
-        }
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setError(errorLines(err).join(' '));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [projectId, refreshToken]);
-
-  const text = data ? (format === 'srt' ? data.srt : data.vtt) : '';
-
-  const copy = async () => {
+    setError('');
     try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      setCopied(false);
+      const text = (await api.getCaptions(projectId, format))[format];
+      if (copy) {
+        await navigator.clipboard.writeText(text);
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1500);
+        return;
+      }
+      const blob = new Blob([text], { type: format === 'srt' ? 'application/x-subrip' : 'text/vtt' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `captions_clean.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(errorLines(e).join(' '));
+    } finally {
+      setLoading(false);
     }
-  };
-
-  const download = () => {
-    const blob = new Blob([text], { type: format === 'srt' ? 'application/x-subrip' : 'text/vtt' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `captions_clean.${format}`;
-    a.click();
-    URL.revokeObjectURL(url);
   };
 
   return (
@@ -77,22 +58,16 @@ export default function CaptionsPanel({ projectId, refreshToken }: Props) {
             </button>
           ))}
         </div>
-        <span className="muted small-text">{data ? t('captions.cueCount', { count: data.cue_count }) : loading ? t('common.loading') : ''}</span>
         <span className="spacer" />
-        <button type="button" className="btn small ghost" onClick={copy} disabled={!text}>
+        <button type="button" className="btn small ghost" onClick={() => void full(true)} disabled={loading}>
           {copied ? t('common.copied') : t('common.copy')}
         </button>
-        <button type="button" className="btn small ghost" onClick={download} disabled={!text}>
+        <button type="button" className="btn small ghost" onClick={() => void full(false)} disabled={loading}>
           <Icon name="download" size={15} />{t('common.download')}
         </button>
       </div>
       {error && <div className="inline-error">{error}</div>}
-      {data && data.cue_count === 0 && (
-        <div className="empty-state small">
-          {t('captions.empty')}
-        </div>
-      )}
-      <pre className="captions-pre">{text || (loading ? t('captions.loadingCaptions') : '')}</pre>
+      <CueList key={refreshToken} projectId={projectId} format={format} onSeek={onSeek} />
     </div>
   );
 }

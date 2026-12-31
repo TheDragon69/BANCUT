@@ -15,6 +15,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(setting("DATA_DIR", str(BASE_DIR / "data"))).resolve()
 PROJECTS_DIR = DATA_DIR / "projects"
 CACHE_DIR = DATA_DIR / "cache"
+# Existing model downloads stay in place, outside the eviction buckets.
+MODEL_DIR = Path(setting("MODEL_DIR", str(CACHE_DIR / "huggingface"))).resolve()
 ASR_CACHE_DIR = CACHE_DIR / "asr"
 DETECT_CACHE_DIR = CACHE_DIR / "detect"
 AUDIO_CACHE_DIR = CACHE_DIR / "audio"

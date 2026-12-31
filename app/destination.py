@@ -23,6 +23,15 @@ def choose_video(title: str, extension: str, language: str) -> Path | None:
     return Path(selected) if selected else None
 
 
+def choose_source(language: str) -> Path | None:
+    result = subprocess.run(
+        [sys.executable, str(Path(__file__).resolve()), "", "", language],
+        capture_output=True, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    selected = json.loads(result.stdout)
+    return Path(selected) if selected else None
+
+
 def _dialog(name: str, extension: str, language: str) -> str:
     import tkinter as tk
     from tkinter import filedialog
@@ -31,6 +40,10 @@ def _dialog(name: str, extension: str, language: str) -> str:
     root.withdraw()
     try:
         root.attributes("-topmost", True)
+        if not extension:
+            return filedialog.askopenfilename(
+                parent=root, title="BANCUT — Выберите оригинал" if language == "ru" else "BANCUT — Choose original",
+            )
         return filedialog.asksaveasfilename(
             parent=root,
             title="BANCUT — Сохранить видео как" if language == "ru" else "BANCUT — Save video as",

@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { api, errorLines, sourceUrl } from '../api';
+import { api, errorLines } from '../api';
 import { localizeMessage, statusLabel, useI18n } from '../i18n';
 import type { Job, Project, ProjectSummary } from '../types';
 import { fmtBytes, fmtDateTime, fmtDuration } from '../util';
@@ -36,23 +36,33 @@ function ImportVideo({ onCreated }: Pick<Props, 'onCreated'>) {
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [language, setLanguage] = useState('auto');
-  const [percent, setPercent] = useState(0);
+  const [bytes, setBytes] = useState(0);
+  const [speed, setSpeed] = useState(0);
+  const controller = useRef<AbortController | null>(null);
+  const percent = file?.size ? Math.floor(bytes / file.size * 100) : 0;
   const [submitting, setSubmitting] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [options, setOptions] = useState(false);
   const [error, setError] = useState('');
 
-  const submit = async (video: File) => {
+  const submit = async (video: File | null) => {
     if (submitting) return;
     setFile(video);
     setError('');
-    setPercent(0);
+    setBytes(0);
+    setSpeed(0);
+    const task = new AbortController();
+    controller.current = task;
     setSubmitting(true);
     try {
-      const result = await api.createProject(video, title.trim(), language, setPercent);
-      onCreated(result.project, result.job);
+      const result = video ? await api.createProject(video, title.trim(), language, task.signal,
+        (n, rate) => { setBytes(n); setSpeed(rate); }) : await api.link(title.trim(), language);
+      if (result) onCreated(result.project, result.job);
     } catch (err) {
-      setError(errorLines(err).join(' '));
+      if (task.signal.aborted) {
+        if (task.signal.reason === 'pause') setError(t('upload.paused'));
+        else setFile(null);
+      } else setError(errorLines(err).join(' '));
     } finally {
       setSubmitting(false);
     }
@@ -81,10 +91,11 @@ function ImportVideo({ onCreated }: Pick<Props, 'onCreated'>) {
       <div className="import-target" aria-live="polite">
         <Signal /><Signal right />
         <h1>{submitting
-          ? percent === 100 ? t('upload.checking') : `${t('common.uploading')} ${percent}%`
+          ? !file ? t('upload.locating') : percent === 100 ? t('upload.checking') : `${t('common.uploading')} ${percent}%`
           : dragging ? t('upload.release') : t('upload.drop')}</h1>
-        {submitting && <progress aria-label={t('common.uploading')} value={percent} max={100} />}
+        {submitting && file && <progress aria-label={t('common.uploading')} value={percent} max={100} />}
         <p>{file ? `${file.name} (${fmtBytes(file.size)})` : t('upload.about')}</p>
+        {submitting && file && speed > 0 && <p className="mono">{fmtBytes(bytes)} · {fmtBytes(speed)}/s · {fmtDuration((file.size - bytes) / speed)}</p>}
         <div className="import-actions">
           <input type="file" hidden ref={picker} accept="video/*,.mkv,.mov,.webm,.avi,.ts,.m4v,.wmv,.mpg,.mpeg,.flv"
             onChange={event => {
@@ -92,13 +103,18 @@ function ImportVideo({ onCreated }: Pick<Props, 'onCreated'>) {
               event.target.value = '';
               if (video) void submit(video);
             }} />
+          {submitting && file ? <>
+            {percent < 100 && <button className="btn" onClick={() => controller.current?.abort('pause')}>{t('player.pause')}</button>}
+            <button className="btn" onClick={() => controller.current?.abort('cancel')}>{t('common.cancel')}</button>
+          </> : <>
           <button className="btn primary" disabled={submitting} onClick={() => picker.current?.click()}>
             <Icon name="upload" />{t('upload.choose')}
           </button>
+          <button className="btn" disabled={submitting} onClick={() => void submit(null)}>{t('upload.link')}</button>
           <button className="btn square" title={t('upload.options')} aria-label={t('upload.options')}
             aria-expanded={options} disabled={submitting} onClick={() => setOptions(!options)}>
             <Icon name="settings" />
-          </button>
+          </button></>}
         </div>
         <span className="formats">MP4, MOV, WebM, MKV, AVI, TS, M4V, FLV, WMV, MPG, MPEG</span>
       </div>
@@ -133,9 +149,9 @@ function Thumbnail({ project }: { project: ProjectSummary }) {
       return () => observer.disconnect();
     }, [project.has_video])}>
       <Icon name="film" size={22} />
-      {visible && <video aria-hidden="true" muted playsInline preload="metadata"
-        src={sourceUrl(project.id) + '#t=0.1'} className={ready ? 'loaded' : ''}
-        onLoadedData={() => setReady(true)} onError={() => setReady(false)} />}
+      {visible && <img alt="" loading="lazy"
+        src={'/api/projects/' + project.id + '/thumbnail'} className={ready ? 'loaded' : ''}
+        onLoad={() => setReady(true)} onError={() => setReady(false)} />}
     </span>
   );
 }

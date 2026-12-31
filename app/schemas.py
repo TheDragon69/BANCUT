@@ -62,6 +62,7 @@ class RenderRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     # The client can request a local dialog, never supply a filesystem path.
     choose_destination: bool = False
+    keep_stems: bool = True
     ui_language: Literal["en", "ru"] = "en"
     variant: Literal["edited", "clean", "adult"] = "clean"
     quality: Literal["draft", "final"] = "final"

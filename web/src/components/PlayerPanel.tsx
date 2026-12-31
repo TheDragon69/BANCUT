@@ -8,13 +8,15 @@ import Timeline from './Timeline';
 
 interface Props {
   active: boolean;
+  proxy: boolean;
+  seekRequest: {time: number} | null;
   projectId: string;
   duration: number;
   waveform: number[];
-  detections: Detection[];
+  detections: Pick<Detection, 'id' | 'start' | 'end'>[];
 }
 
-export default function PlayerPanel({ active, projectId, duration, waveform, detections }: Props) {
+export default function PlayerPanel({ active, projectId, duration, waveform, detections, proxy, seekRequest }: Props) {
   const { t } = useI18n();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [time, setTime] = useState(0);
@@ -40,10 +42,13 @@ export default function PlayerPanel({ active, projectId, duration, waveform, det
     if (duration > 0) setMediaDuration((cur) => (cur > 0 ? cur : duration));
   }, [duration]);
 
+  const resumeAt = useRef(0);
+  const lastRequest = useRef<Props['seekRequest']>(null);
   const seek = useCallback(
     (target: number) => {
       const max = mediaDuration > 0 ? mediaDuration : Math.max(duration, target);
       const t = Math.max(0, Math.min(target, max));
+      resumeAt.current = t;
       const v = videoRef.current;
       if (v) {
         try {
@@ -56,6 +61,17 @@ export default function PlayerPanel({ active, projectId, duration, waveform, det
     },
     [duration, mediaDuration],
   );
+
+  useEffect(() => {
+    if (seekRequest && seekRequest !== lastRequest.current) {
+      lastRequest.current = seekRequest;
+      seek(seekRequest.time);
+    }
+  }, [seekRequest, seek]);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [proxy]);
 
   const togglePlay = () => {
     const v = videoRef.current;
@@ -79,9 +95,18 @@ export default function PlayerPanel({ active, projectId, duration, waveform, det
 
   const total = mediaDuration > 0 ? mediaDuration : duration;
 
-  const next = detections.findIndex(d => d.start > time + 0.01);
-  const previous = detections.findIndex(d => d.start >= time - 0.01);
-  const prev = previous < 0 ? detections.length - 1 : previous - 1;
+  function lowerBound(target: number, strict = false) {
+    let lo = 0, hi = detections.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const start = detections[mid].start;
+      if (start < target || (strict && start === target)) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+  const next = lowerBound(time + .01, true);
+  const prev = lowerBound(time - .01) - 1;
   const volumeLabel = muted || !volume ? t('player.unmute') : t('player.mute');
   const playLabel = playing ? t('player.pauseAria') : t('player.playAria');
 
@@ -91,7 +116,7 @@ export default function PlayerPanel({ active, projectId, duration, waveform, det
         <video
           ref={videoRef}
           className="player-video"
-          src={sourceUrl(projectId)}
+          src={proxy ? '/api/projects/' + projectId + '/preview' : sourceUrl(projectId)}
           onClick={() => {
             if (!document.fullscreenElement) togglePlay();
           }}
@@ -112,9 +137,13 @@ export default function PlayerPanel({ active, projectId, duration, waveform, det
             if (e.currentTarget.paused) setWaiting(false);
             const d = e.currentTarget.duration;
             if (Number.isFinite(d) && d > 0) setMediaDuration(d);
+            if (resumeAt.current) e.currentTarget.currentTime = resumeAt.current;
             setTime(e.currentTarget.currentTime);
           }}
-          onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+          onTimeUpdate={(e) => {
+            if (e.currentTarget.readyState > 0) resumeAt.current = e.currentTarget.currentTime;
+            setTime(e.currentTarget.currentTime);
+          }}
           onSeeking={() => setWaiting(true)}
           onSeeked={(e) => {
             setWaiting(false);
@@ -142,7 +171,7 @@ export default function PlayerPanel({ active, projectId, duration, waveform, det
           <Icon name={playing ? 'pause' : 'play'} size={21} />
         </button>
         <button className="icon-btn" title={t('player.next')} aria-label={t('player.next')}
-          disabled={next < 0} onClick={() => seek(detections[next].start)}><Icon name="next" /></button>
+          disabled={next >= detections.length} onClick={() => seek(detections[next].start)}><Icon name="next" /></button>
         <span className="player-clock mono">
           {fmtClock(time)} <span className="muted">/ {fmtClock(total)}</span>
         </span>

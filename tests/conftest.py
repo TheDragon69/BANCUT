@@ -59,6 +59,7 @@ def _isolated_state():
         jobs.manager.wait(job_id, timeout=60)
 
     conn = sqlite3.connect(config.DB_PATH)
+    conn.execute("PRAGMA foreign_keys=ON")
     try:
         for table in ("projects", "jobs"):
             conn.execute(f"DELETE FROM {table}")

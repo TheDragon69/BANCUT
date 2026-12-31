@@ -5,13 +5,16 @@ from __future__ import annotations
 import json
 import re
 import subprocess
-import wave
+import threading
+import time
+from collections import deque
 from pathlib import Path
 
 import numpy as np
 
 from . import config
 from .models import MediaInfo
+from .pcm import open_pcm
 
 
 class FFmpegError(RuntimeError):
@@ -36,8 +39,87 @@ def run(args: list[str], timeout: float | None = None, check: bool = True) -> su
     return proc
 
 
-def ffmpeg(args: list[str], timeout: float | None = None) -> subprocess.CompletedProcess:
-    return run([config.FFMPEG, "-hide_banner", "-nostdin", "-y", *args], timeout=timeout)
+def ffmpeg(args, timeout=None, **options):
+    return _run_ffmpeg(args, timeout=timeout, **options)
+
+
+def _run_ffmpeg(args: list[str], timeout: float | None = None, *, monitor=None, blocks=None,
+           check=True) -> subprocess.CompletedProcess:
+    command = [config.FFMPEG, "-hide_banner", "-nostdin", "-y"]
+    if monitor is None and blocks is None:
+        return run([*command, *args], timeout=timeout, check=check)
+    # Keep polling even if FFmpeg stops reporting progress (e.g. moving the MP4 index).
+    command += ["-nostats", "-progress", "pipe:1", "-filter_complex_threads", "2", *args]
+    deadline = None if timeout is None else time.monotonic() + timeout
+    errors = deque(maxlen=128)
+    gap_line = b""
+
+    def read_errors():
+        nonlocal gap_line
+        for line in process.stderr:
+            # The QC graph prints the first clock gap only. Preserve that line
+            # even if later decoder diagnostics roll off the bounded buffer.
+            if b"Parsed_ashowinfo_" in line:
+                gap_line = line
+            errors.append(line)
+
+    failure = []
+    position = 0.0
+
+    def read_progress():
+        nonlocal position
+        for line in process.stdout:
+            if line.startswith(b"out_time_us="):
+                try:
+                    position = max(position, int(line.split(b"=")[1]) / 1e6)
+                except ValueError:
+                    pass
+
+    def feed():
+        try:
+            with process.stdin:
+                for block in blocks:
+                    process.stdin.write(block)
+        except (BrokenPipeError, OSError) as exc:
+            if not isinstance(exc, BrokenPipeError) and getattr(exc, "winerror", None) != 109:
+                failure.append(exc)
+        except Exception as exc:
+            failure.append(exc)
+
+    with subprocess.Popen(command, stdin=subprocess.PIPE if blocks is not None else subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
+        readers = [threading.Thread(target=read_progress), threading.Thread(target=read_errors)]
+        if blocks is not None:
+            readers.append(threading.Thread(target=feed))
+        for thread in readers:
+            thread.start()
+        try:
+            while process.poll() is None:
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise FFmpegError(f"FFmpeg timed out after {timeout}s")
+                if monitor:
+                    monitor(position)
+                if failure:
+                    raise failure[0]
+                try:
+                    process.wait(.2)
+                except subprocess.TimeoutExpired:
+                    pass
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            for thread in readers:
+                thread.join()
+        err = b"".join(errors)
+        if gap_line and gap_line not in err:
+            err = gap_line + err
+        if failure and process.returncode == 0:
+            raise failure[0]
+        if check and process.returncode:
+            raise FFmpegError(err[-1500:].decode(errors="replace"))
+        return subprocess.CompletedProcess(command, process.returncode, b"", err)
 
 
 def ffprobe(args: list[str]) -> subprocess.CompletedProcess:
@@ -106,21 +188,21 @@ def audio_clock(rate: int) -> str:
     return f"aresample={rate}:async=1:first_pts=0:min_hard_comp=0.01,asetpts=N/SR/TB"
 
 
-def extract_analysis_audio(src: str | Path, out_wav: str | Path) -> Path:
+def extract_analysis_audio(src: str | Path, out_wav: str | Path, monitor=None) -> Path:
     """16 kHz mono PCM used for ASR and waveform analysis. Video is never decoded."""
     out_wav = Path(out_wav)
     out_wav.parent.mkdir(parents=True, exist_ok=True)
-    ffmpeg(["-i", str(src), "-vn", "-map", "0:a:0", "-af", audio_clock(16000), "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(out_wav)])
+    ffmpeg(["-i", str(src), "-vn", "-map", "0:a:0", "-af", audio_clock(16000), "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-rf64", "auto", str(out_wav)], monitor=monitor)
     return out_wav
 
 
 def wav_duration(path: str | Path) -> float:
-    with wave.open(str(path), "rb") as w:
+    with open_pcm(path) as w:
         return w.getnframes() / float(w.getframerate() or 1)
 
 
 def read_wav_mono(path: str | Path) -> tuple[np.ndarray, int]:
-    with wave.open(str(path), "rb") as w:
+    with open_pcm(path) as w:
         channels = w.getnchannels()
         width = w.getsampwidth()
         rate = w.getframerate()
@@ -140,7 +222,7 @@ def analysis_waveform(path: Path, buckets: int = 480) -> list[float]:
     """Build 10 ms peaks in bounded blocks, then reduce them for the overview."""
     detail = path.with_suffix(".peaks.bin")
     tmp = detail.with_suffix(".tmp")
-    with wave.open(str(path), "rb") as wav, tmp.open("wb") as stream:
+    with open_pcm(path) as wav, tmp.open("wb") as stream:
         step = wav.getframerate() // 100
         while raw := wav.readframes(step * 4096):
             samples = np.frombuffer(raw, dtype="<i2").astype(np.int32)
@@ -162,15 +244,15 @@ def waveform_range(detail: Path, start: float, end: float, buckets: int) -> list
     return [round(peak / top, 3) for peak in peaks]
 
 
-def measure_loudness(path: str | Path) -> dict:
+def measure_loudness(path: str | Path, monitor=None) -> dict:
     """EBU R128 integrated loudness and true peak using FFmpeg's ebur128 filter."""
-    proc = run(
-        [config.FFMPEG, "-hide_banner", "-nostdin", "-i", str(path), "-vn",
+    proc = _run_ffmpeg(
+        ["-i", str(path), "-vn",
          "-filter_complex",
          "[0:a:0]asplit[levels][clock];[levels]ebur128=peak=true:framelog=verbose[out];"
          "[clock]asetpts='gt(abs(T-N/SR),0.05)',aselect='eq(pts,1)*isnan(prev_selected_n)',ashowinfo,anullsink",
          "-map", "[out]", "-f", "null", "-"],
-        check=False,
+        check=False, monitor=monitor,
     )
     text = proc.stderr.decode("utf-8", errors="replace")
     summary = text[text.rfind("Summary:"):] if "Summary:" in text else text
@@ -196,21 +278,26 @@ def stream_info(path: str | Path) -> dict:
 
 
 def max_sample_jump(path: str | Path, times: list[float], window: float = 0.03) -> float:
-    """Largest sample-to-sample jump near edit boundaries (click detector)."""
+    return peak_jump(path, times, window)[0]
+
+
+def peak_jump(path: str | Path, times: list[float], window: float = 0.03) -> tuple[float, float | None]:
+    """Magnitude and time of the second sample in the largest jump near an edit."""
     if not times:
-        return 0.0
+        return 0.0, None
     worst = 0.0
-    with wave.open(str(path), "rb") as w:
+    position = None
+    with open_pcm(path) as w:
         rate = w.getframerate()
         channels = w.getnchannels()
         width = w.getsampwidth()
         total = w.getnframes()
         if width != 2:
-            return 0.0
+            return 0.0, None
         for t in times:
             center = int(max(0.0, t - window) * rate)
             frames = int(2 * window * rate)
-            frames = max(16, min(frames, total - center))
+            frames = min(max(16, frames), total - center)
             if frames <= 1:
                 continue
             w.setpos(center)
@@ -219,5 +306,9 @@ def max_sample_jump(path: str | Path, times: list[float], window: float = 0.03) 
             if channels > 1:
                 data = data.reshape(-1, channels).mean(axis=1)
             if data.size > 1:
-                worst = max(worst, float(np.max(np.abs(np.diff(data)))))
-    return round(worst, 4)
+                jumps = np.abs(np.diff(data))
+                index = int(np.argmax(jumps))
+                if jumps[index] > worst:
+                    worst = float(jumps[index])
+                    position = (center + index + 1) / rate
+    return round(worst, 4), position

@@ -101,6 +101,8 @@ class Job(BaseModel):
     type: str
     status: Literal["queued", "running", "done", "failed", "paused", "cancelled"] = "queued"
     progress: float = 0.0
+    queue_position: int | None = None
+    eta_seconds: int | None = None
     message: str = ""
     result: dict | None = None
     error: str | None = None
@@ -144,7 +146,8 @@ class RenderRecord(BaseModel):
     quality: Quality
     container: Container
     video_encoder: VideoEncoder = "copy"
-    status: Literal["queued", "running", "done", "failed"] = "queued"
+    keep_stems: bool = True
+    status: Literal["queued", "running", "done", "failed", "cancelled"] = "queued"
     progress: float = 0.0
     message: str = ""
     error: str | None = None
@@ -166,6 +169,7 @@ class Project(BaseModel):
     language_hint: Literal["auto", "ru", "en"] = "auto"
     source_filename: str
     source_path: str
+    source_identity: tuple[int, int, int, int] | None = None
     media: MediaInfo | None = None
     status: Literal["uploaded", "analyzing", "review", "rendering", "rendered", "failed", "paused"] = "uploaded"
     detections: list[Detection] = Field(default_factory=list)

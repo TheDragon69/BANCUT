@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import json
-import re
+import numpy as np
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
 from . import captions as captions_mod
-from . import config, db, ffmpeg
+from . import config, db, ffmpeg, storage, asr
 from .destination import Destination
 from .models import (
     Container,
@@ -70,10 +71,8 @@ def resolve_container(project: Project, requested: str | None,
     raise RenderError(f"Unsupported container '{requested}'.")
 
 
-def _clean_envelope(project: Project, edits: list[dict]) -> str:
-    """Fade each muted word independently, even within a grouped edit."""
+def _intervals(project, edits):
     detections = {d.id: d for d in project.detections}
-    curves: list[tuple[float, float, str]] = []
     for edit in edits:
         intervals = []
         for key in edit["slot"].detection_ids:
@@ -82,16 +81,51 @@ def _clean_envelope(project: Project, edits: list[dict]) -> str:
                 intervals.append((word.start, word.end))
         if not intervals:
             intervals.append((edit["start"], edit["end"]))
-        for start, end in intervals:
-            # Signed distance from the closest edge, negative inside the word.
-            distance = f"(abs(t-{(start + end) / 2:.6f})-{(end - start) / 2:.6f})"
-            fade = min(MUTE_FADE_SECONDS, (end - start) / 4)
-            inner = MUTE_EDGE_GAIN / fade
+        yield from intervals
+
+
+def _gain_blocks(project, edits, rate=48000):
+    """Feed mono gains to FFmpeg. Only intersecting words need curve evaluation."""
+    intervals = sorted(_intervals(project, edits))
+    unity = np.ones(rate, dtype="<f4").tobytes()
+    index = second = 0
+    while True:
+        while index < len(intervals) and intervals[index][1] + MUTE_OUTER_SECONDS <= second:
+            index += 1
+        gains = None
+        for i in range(index, len(intervals)):
+            start, end = intervals[i]
+            if start - MUTE_OUTER_SECONDS >= second + 1:
+                break
+            left = max(0, int((start - MUTE_OUTER_SECONDS - second) * rate))
+            right = min(rate, int(np.ceil((end + MUTE_OUTER_SECONDS - second) * rate)))
+            if right <= left:
+                continue
+            if gains is None:
+                gains = np.ones(rate, dtype="<f4")
+            times = second + np.arange(left, right) / rate
+            distance = np.maximum(start - times, times - end)
+            inner = MUTE_EDGE_GAIN / min(MUTE_FADE_SECONDS, (end - start) / 4)
             outer = (1 - MUTE_EDGE_GAIN) / MUTE_OUTER_SECONDS
-            slope = f"if(between(t,{start:.6f},{end:.6f}),{inner:.6f},{outer:.6f})"
-            curve = f"clip({MUTE_EDGE_GAIN}+{distance}*{slope},0,1)"
-            padding = MUTE_OUTER_SECONDS + 0.001  # also cover expression rounding
-            curves.append((start - padding, end + padding, curve))
+            values = MUTE_EDGE_GAIN + distance * np.where(distance > 0, outer, inner)
+            np.minimum(gains[left:right], np.maximum(0, values), out=gains[left:right])
+        yield unity if gains is None else gains.tobytes()
+        second += 1
+
+
+def _clean_envelope(project: Project, edits: list[dict]) -> str:
+    """Reference millisecond gain expression used in regression comparisons."""
+    curves: list[tuple[float, float, str]] = []
+    for start, end in _intervals(project, edits):
+        # Signed distance from the closest edge, negative inside the word.
+        distance = f"(abs(t-{(start + end) / 2:.6f})-{(end - start) / 2:.6f})"
+        fade = min(MUTE_FADE_SECONDS, (end - start) / 4)
+        inner = MUTE_EDGE_GAIN / fade
+        outer = (1 - MUTE_EDGE_GAIN) / MUTE_OUTER_SECONDS
+        slope = f"if(between(t,{start:.6f},{end:.6f}),{inner:.6f},{outer:.6f})"
+        curve = f"clip({MUTE_EDGE_GAIN}+{distance}*{slope},0,1)"
+        padding = MUTE_OUTER_SECONDS + 0.001  # also cover expression rounding
+        curves.append((start - padding, end + padding, curve))
 
     # FFmpeg evaluates only the selected if() branch. Skip entire groups of
     # inactive fades, but still take the quieter gain wherever two groups meet.
@@ -190,47 +224,43 @@ def _render_edited(
         progress(0.06, "Checking NVIDIA hardware encoding")
         src_info = ffmpeg.stream_info(src)
         decode, encode = _nvenc_options(src, src_info)
-    progress(0.60, "Building FFmpeg mix graph")
     args = [*decode, "-i", str(src)]
-    orig_chain = f"[0:a:0]{ffmpeg.audio_clock(48000)},aformat=sample_fmts=fltp:channel_layouts=stereo"
+    chain = f"[0:a:0]{ffmpeg.audio_clock(48000)},aformat=sample_fmts=fltp:channel_layouts=stereo"
+    blocks = None
     if edits:
-        envelope = _clean_envelope(project, edits)
-        orig_chain += f",asetnsamples=n=48:p=0,volume=volume='{envelope}':eval=frame"
-    loudnorm = (
-        f"loudnorm=I={project.target_lufs:.1f}:TP={project.max_true_peak - 0.5:.1f}:LRA=11,"
-        "aresample=48000"
-    )
-    filter_complex = (
-        f"{orig_chain},asplit=2[orig_mix][orig_stem];"
-        f"[orig_mix]{loudnorm},asplit=2[mix_a][mix_w]"
-    )
-
+        args += ["-f", "f32le", "-ar", "48000", "-ac", "1", "-i", "pipe:0"]
+        blocks = _gain_blocks(project, edits)
+        chain += "[voice];[1:a]pan=stereo|c0=c0|c1=c0[gain];[voice][gain]amultiply"
+    if record.keep_stems:
+        chain += ",asplit=2[orig_stem][mix_in];[mix_in]"
+    else:
+        chain += ","
+    if quality == "final":
+        # Leave headroom for intersample peaks introduced by lossy encoding.
+        # loudnorm buffers its final frames and can emit a timestamp gap on flush.
+        # The input clock has already been repaired, so date output by sample count.
+        chain += (f"loudnorm=I={project.target_lufs:.1f}:TP={project.max_true_peak - 3.0:.1f}:LRA=11,"
+                  "aresample=48000,asettb=1/48000,asetpts=N,")
+    chain += "asplit=2[mix_a][mix_w]"
     video_out = output_file or render_dir / f"video.{container}"
     mix_out = render_dir / "mix.wav"
-    stem_orig_out = render_dir / "stem_original.wav"
-
-    audio_codec = ["-c:a", "libopus", "-b:a", "160k"] if container == "webm" else ["-c:a", "aac", "-b:a", "192k"]
-    if len(filter_complex) > 16000:
-        # Long transcripts can exceed the Windows command-line limit.
-        graph = render_dir / "mix.ffgraph"
-        graph.write_text(filter_complex, encoding="utf-8")
-        # FFmpeg 6 uses the legacy script flag. New builds read option
-        # values from a file with the -/ prefix.
-        legacy = re.match(r"ffmpeg version n?6\.", ffmpeg.version())
-        args += ["-filter_complex_script" if legacy else "-/filter_complex", str(graph)]
-    else:
-        args += ["-filter_complex", filter_complex]
+    stem_orig_out = render_dir / "stem_original.wav" if record.keep_stems else None
+    # AAC perceptual noise substitution synthesizes different samples depending
+    # on the decode start. Transient peaks can then exceed the normalized mix.
+    audio_codec = (["-c:a", "libopus", "-b:a", "160k"] if container == "webm" else
+                   ["-c:a", "aac", "-b:a", "192k", "-aac_pns", "0"])
+    args += ["-filter_complex", chain]
     args += ["-map", "0:V:0", "-map", "[mix_a]", *encode, *audio_codec, "-max_muxing_queue_size", "4096"]
     if container in ("mp4", "mov"):
         args += ["-movflags", "+faststart"]
     args += [str(video_out)]
-    # Stems and PCM mix.
-    args += [
-        "-map", "[orig_stem]", "-c:a", "pcm_s16le", str(stem_orig_out),
-        "-map", "[mix_w]", "-c:a", "pcm_s16le", str(mix_out),
-    ]
-    progress(0.68, "Mixing audio and encoding H.264 on GPU (NVENC)" if src_info else "Mixing audio and muxing copied video")
-    ffmpeg.ffmpeg(args, timeout=None)
+    pcm = ["-c:a", "pcm_s16le", "-rf64", "auto"]
+    if stem_orig_out:
+        args += ["-map", "[orig_stem]", *pcm, str(stem_orig_out)]
+    args += ["-map", "[mix_w]", *pcm, str(mix_out)]
+    message = "Mixing audio and encoding H.264 on GPU (NVENC)" if src_info else "Mixing audio and muxing copied video"
+    duration = max(.01, project.media.duration)
+    ffmpeg.ffmpeg(args, blocks=blocks, monitor=lambda t: progress(.08 + .76 * min(1, t / duration), message))
     if not video_out.exists():
         raise RenderError("FFmpeg did not produce the output video.")
 
@@ -267,8 +297,8 @@ def _render_adult(project: Project, container: Container, render_dir: Path, prog
     if container in ("mp4", "mov"):
         args += ["-movflags", "+faststart"]
     args += [str(video_out)]
-    progress(0.6, "Copying original streams for adult master")
-    ffmpeg.ffmpeg(args, timeout=None)
+    ffmpeg.ffmpeg(args, monitor=lambda t: progress(min(1, t / max(.01, media.duration)),
+                                                  "Copying original streams for adult master"))
     if not video_out.exists():
         raise RenderError("FFmpeg did not produce the adult master.")
     return {
@@ -318,6 +348,7 @@ def _build_qc(
     details: dict,
     captions_cues,
     duration_ms: int,
+    monitor=None,
 ) -> QCReport:
     checks: list[QCCheck] = []
     warnings: list[str] = []
@@ -339,7 +370,7 @@ def _build_qc(
     gpu = record.video_encoder == "h264_nvenc"
     check_id, label = ("video_encoded", "GPU video encoding") if gpu else ("video_copied", "Video stream copied")
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="bancut-qc") as pool:
-        loudness = pool.submit(ffmpeg.measure_loudness, video_out)
+        loudness = pool.submit(ffmpeg.measure_loudness, video_out, monitor)
         source = None if details.get("src_info") else pool.submit(ffmpeg.stream_info, src)
         try:
             out_info = ffmpeg.stream_info(video_out)
@@ -368,7 +399,9 @@ def _build_qc(
         add("loudness", "Integrated loudness", "warn", "Could not measure integrated loudness.")
     else:
         target = project.target_lufs
-        if is_adult:
+        if quality == "draft" and not is_adult:
+            add("loudness", "Integrated loudness", "skipped", f"Draft without normalization: {integrated:.1f} LUFS.")
+        elif is_adult:
             status = "pass" if -16.0 <= integrated <= -14.0 else "warn"
             add("loudness", "Integrated loudness", status,
                 f"{integrated:.1f} LUFS (original audio preserved; social-ready target is -16 to -14 LUFS).", value=integrated)
@@ -421,13 +454,17 @@ def _build_qc(
     ]
 
     # --- click check
+    jump_time = None
     if mix_out and mix_out.exists() and details["edits"]:
-        boundaries = []
-        for e in details["edits"]:
-            boundaries += [e["start"], e["end"]]
-        jump = ffmpeg.max_sample_jump(mix_out, boundaries)
+        boundaries = sorted(t for pair in _intervals(project, details["edits"]) for t in pair)
+        jump, jump_time = ffmpeg.peak_jump(mix_out, boundaries)
+        where = ""
+        if jump_time is not None:
+            minutes, ms = divmod(round(jump_time * 1000), 60000)
+            hours, minutes = divmod(minutes, 60)
+            where = f" at {hours:02}:{minutes:02}:{ms / 1000:06.3f}"
         add("clicks", "Edit-boundary click check", "pass" if jump <= CLICK_THRESHOLD else "warn",
-            f"Largest sample jump near edit boundaries: {jump:.3f} (threshold {CLICK_THRESHOLD}).", value=jump)
+            f"Largest sample jump near edit boundaries: {jump:.3f}{where} (threshold {CLICK_THRESHOLD}).", value=jump)
 
     # --- captions
     cues = captions_cues
@@ -457,6 +494,7 @@ def _build_qc(
     metrics = {
         "integrated_lufs": integrated,
         "true_peak_dbtp": true_peak,
+        "max_jump_time_s": jump_time,
         "loudness_range_lu": loud.get("lra"),
         "source_duration_s": src_duration,
         "output_duration_s": out_duration,
@@ -486,26 +524,39 @@ def render_project(
     progress: ProgressCb | None = None,
     *,
     target: Destination | None = None,
+    check_stop=lambda **kw: None,
 ) -> RenderRecord:
     """Run a complete render. Updates the persisted render record as it progresses."""
     progress = progress or (lambda _p, _m: None)
     started = time.time()
-    project = db.get_project(project_id)
+    project = db.get_project(project_id, history_limit=0)
     if not project:
         raise RenderError("Project not found.")
-    record = next((r for r in project.renders if r.id == render_id), None)
+    record = db.get_render(project_id, render_id)
     if not record:
         raise RenderError("Render record not found.")
 
+    last_write = 0.0
+
     def update(p: float, msg: str, status: str = "running") -> None:
-        record.status = status  # type: ignore[assignment]
+        nonlocal last_write
+        check_stop()
+        if msg == record.message and time.monotonic() - last_write < .5:
+            return
+        last_write = time.monotonic()
+        record.status = status
         record.progress = round(p, 3)
         record.message = msg
-        db.update_render(project_id, record)
+        db.update_render(project_id, record, "rendered" if status == "done" else None)
         progress(p, msg)
 
+    resources = ExitStack()
     temporary: Path | None = None
     try:
+        check_stop()
+        if project.source_identity:
+            size = max(1, project.media.size_bytes)
+            storage.verify(project, check_stop, lambda n: progress(.02 + .02 * n / size, "Verifying linked original"))
         container = resolve_container(project, container_requested, record.video_encoder, variant)
         record.container = container
         record.plan_hash = compute_plan_hash(project)
@@ -513,16 +564,18 @@ def render_project(
         render_dir = project_dir(project_id) / "renders" / render_id
         render_dir.mkdir(parents=True, exist_ok=True)
 
+        resources.enter_context(storage.reserve(storage.export_files(project, record, target)))
         if variant == "adult":
             details = _render_adult(project, container, render_dir, lambda p, m: update(0.05 + 0.6 * p, m))
         else:
             if target:
                 temporary = target.temporary_video()
+                db.track_staging(temporary)
             details = _render_edited(project, variant, quality, container, render_dir, update, record, temporary)
 
         # Captions
         transcript = _load_transcript(project_id)
-        progress(0.86, "Writing captions")
+        update(0.86, "Writing captions")
         cues = captions_mod.caption_cues(project, transcript, variant)
         srt_path = render_dir / "captions.srt"
         vtt_path = render_dir / "captions.vtt"
@@ -532,9 +585,14 @@ def render_project(
         vtt_path.write_text(format_vtt(cues), encoding="utf-8")
 
         # QC
-        progress(0.90, "Running QC")
+        update(0.90, "Running QC")
         duration_ms = int((time.time() - started) * 1000)
-        qc = _build_qc(project, record, variant, quality, details, cues, duration_ms)
+        qc = _build_qc(project, record, variant, quality, details, cues, duration_ms,
+                       lambda t: update(.90 + .09 * min(1, t / max(.01, project.media.duration)), "Running QC"))
+        qc.metrics["qc_time_s"] = round(time.time() - started - duration_ms / 1000, 3)
+        if not record.keep_stems and details["mix_out"]:
+            details["mix_out"].unlink()
+            details["mix_out"] = None
         qc_json_path = render_dir / "qc.json"
         qc_md_path = render_dir / "qc.md"
 
@@ -553,32 +611,39 @@ def render_project(
         record.finished_at = now_iso()
         qc_json_path.write_text(json.dumps(qc.model_dump(), ensure_ascii=False, indent=2), encoding="utf-8")
         qc_md_path.write_text(_write_qc_md(qc, project, record), encoding="utf-8")
+        if project.source_identity and not storage.available(project):
+            raise RenderError("Linked source changed during export.")
+        check_stop(final=True)
         if target and temporary:
+            if target.original and qc.overall == "fail":
+                raise RenderError("Quality checks failed. The existing destination was preserved.")
+            if any(other.source_identity and (storage.source(other) == target.path or
+                   (target.original and target.original[:2] == other.source_identity[:2]))
+                   for other in db.list_projects()):
+                raise RenderError("Cannot overwrite a linked original.")
             target.publish(temporary)
+            db.track_staging(temporary, finished=True)
             temporary = None
         update(1.0, f"Done — QC {qc.overall}", status="done")
 
-        # Mark project rendered (without clobbering slot edits made during the render).
-        saved = db.get_project(project_id)
-        if saved:
-            saved.status = "rendered"
-            db.save_project(saved)
         return record
     except Exception as exc:
-        record.status = "failed"
-        record.error = str(exc)
-        record.message = "Render failed"
+        cancelled = isinstance(exc, asr.AnalysisStopped)
+        record.status = "cancelled" if cancelled else "failed"
+        record.error = None if cancelled else str(exc)
+        record.message = "Export cancelled" if cancelled else "Render failed"
         record.finished_at = now_iso()
         record.duration_ms = int((time.time() - started) * 1000)
-        db.update_render(project_id, record)
-        saved = db.get_project(project_id)
-        if saved:
-            saved.status = "review" if saved.status == "rendering" else saved.status
-            db.save_project(saved)
+        record.outputs = RenderOutputs()
+        record.qc = None
+        db._discard_partial_files(project_id, render_id)
+        db.update_render(project_id, record, "review")
         raise
     finally:
+        resources.close()
         if temporary:
             temporary.unlink(missing_ok=True)
+            db.track_staging(temporary, finished=True)
 
 
 def _load_transcript(project_id: str) -> dict | None:
@@ -589,11 +654,3 @@ def _load_transcript(project_id: str) -> dict | None:
         return json.loads(path.read_text(encoding="utf-8"))
     except Exception:
         return None
-
-
-def preview_captions(project: Project, variant: str) -> tuple[str, str, int]:
-    transcript = _load_transcript(project.id)
-    cues = captions_mod.caption_cues(project, transcript, variant)
-    from .transcripts import format_srt, format_vtt
-
-    return format_srt(cues), format_vtt(cues), len(cues)

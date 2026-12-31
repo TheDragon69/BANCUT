@@ -78,6 +78,8 @@ export interface Job {
   id: string;
   project_id: string | null;
   type: string;
+  queue_position: number | null;
+  eta_seconds: number | null;
   status: 'queued' | 'running' | 'done' | 'failed' | 'paused' | 'cancelled';
   progress: number;
   message: string;
@@ -123,14 +125,14 @@ export interface RenderRecord {
   quality: Quality;
   container: Container;
   video_encoder: VideoEncoder;
-  status: 'queued' | 'running' | 'done' | 'failed';
+  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
   progress: number;
   message: string;
   error: string | null;
   plan_hash: string | null;
   export_filename: string | null;
   outputs: RenderOutputs;
-  qc: QCReport | null;
+  qc: Pick<QCReport, 'overall' | 'quality' | 'variant' | 'generated_at'> | null;
   created_at: string;
   finished_at: string | null;
   duration_ms: number | null;
@@ -169,8 +171,8 @@ export interface Project {
   media: MediaInfo | null;
   status: 'uploaded' | 'analyzing' | 'review' | 'rendering' | 'rendered' | 'failed' | 'paused';
   resumable: boolean;
-  detections: Detection[];
-  slots: Slot[];
+  detections: Pick<Detection, 'id' | 'start' | 'end'>[];
+  slots?: Slot[];
   warnings: string[];
   analysis: Record<string, unknown> | null;
   transcript_filename: string | null;
@@ -192,6 +194,9 @@ export interface Project {
   approval_valid: boolean;
   preflight: PreflightReport;
   source_url: string | null;
+  linked: boolean;
+  preview_ready: boolean;
+  preview_busy: boolean;
 }
 
 export interface ProjectSummary {
@@ -226,14 +231,17 @@ export interface CacheStats {
   audio_entries: number;
 }
 
-export interface Transcript {
+export interface CuePage {
+  word_count: number;
+  total: number;
+  offset: number;
   source: string;
   devices?: string[];
   engine?: string | null;
   model?: string | null;
   language?: string | null;
   cues: Cue[];
-  words: Word[];
+
 }
 
 export interface CaptionsPreview {

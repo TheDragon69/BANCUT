@@ -1,7 +1,7 @@
 import Icon from './Icon';
 import { type TranslationKey, statusLabel, localizeMessage, useI18n, type TFunction } from '../i18n';
-import { useState, type MouseEvent } from 'react';
-import { downloadUrl } from '../api';
+import { useEffect, useState, type MouseEvent } from 'react';
+import { api, downloadUrl } from '../api';
 import type { Container, Job, Project, QCReport, RenderRecord, VideoEncoder } from '../types';
 import { fmtDateTime, fmtNumber } from '../util';
 
@@ -116,10 +116,12 @@ function SaveVideo({ project, render }: { project: Project; render: RenderRecord
   );
 }
 
-function RenderRow({ project, render, defaultOpen }: { project: Project; render: RenderRecord; defaultOpen: boolean }) {
+function RenderRow({ project, render, defaultOpen, remove }: { remove?: () => void; project: Project; render: RenderRecord; defaultOpen: boolean }) {
   const { t } = useI18n();
   const [override, setOverride] = useState<boolean | null>(null);
   const open = override ?? defaultOpen;
+  const [report, setReport] = useState<QCReport | null>(null);
+  const [reportError, setReportError] = useState(false);
   const outputs = OUTPUT_KINDS.filter(([kind]) => Boolean(render.outputs[kind]));
   return (
     <div className={`render-row status-${render.status}`}>
@@ -137,7 +139,7 @@ function RenderRow({ project, render, defaultOpen }: { project: Project; render:
           <div className="progress-fill" style={{ width: `${Math.round(render.progress * 100)}%` }} />
         </div>
       )}
-      {render.export_filename && render.status !== 'failed' && (
+      {render.export_filename && render.status === 'done' && (
         <div className="render-message export-filename">
           {render.status === 'done' && <span className="text-pass">{t('render.saved')} · </span>}
           {render.export_filename}
@@ -149,7 +151,13 @@ function RenderRow({ project, render, defaultOpen }: { project: Project; render:
         <div className="render-body">
           {render.status === 'done' && render.outputs.video && <SaveVideo project={project} render={render} />}
           {(outputs.length > 0 || render.qc) && (
-            <details className="render-details">
+            <details className="render-details" onToggle={event => {
+              if (event.currentTarget.open && render.qc && !report) {
+                setReportError(false);
+                void api.getRender(project.id, render.id).then(result => setReport(result.qc))
+                  .catch(() => setReportError(true));
+              }
+            }}>
               <summary>{t('render.details')}</summary>
               <div className="downloads">
                 {outputs.map(([kind, label]) => (
@@ -158,9 +166,11 @@ function RenderRow({ project, render, defaultOpen }: { project: Project; render:
                   </a>
                 ))}
               </div>
-              {render.qc && <QCView qc={render.qc} />}
+              {report && <QCView qc={report} />}
+              {reportError && <p className="inline-error">{t('api.requestFailed')}</p>}
             </details>
           )}
+          {remove && <button className="btn small ghost" onClick={remove}>{t('render.remove')}</button>}
         </div>
       )}
     </div>
@@ -170,17 +180,25 @@ function RenderRow({ project, render, defaultOpen }: { project: Project; render:
 export interface RenderProps {
   project: Project;
   activeJob: Job | null;
-  onRender: (container: Container | 'auto', encoder: VideoEncoder) => Promise<boolean>;
+  onRender: (container: Container | 'auto', encoder: VideoEncoder, keep: boolean) => Promise<boolean>;
+  onRefresh: () => Promise<void>;
+  onError: (e: unknown) => void;
 }
 
-export default function RenderPanel({ project, activeJob, onRender, children }: React.PropsWithChildren<RenderProps>) {
+export default function RenderPanel({ project, activeJob, onRender, onRefresh, onError, children }: React.PropsWithChildren<RenderProps>) {
   const { t } = useI18n();
   const [container, setContainer] = useState<Container | 'auto'>('auto');
   const [encoder, setEncoder] = useState<VideoEncoder>('copy');
+  const [keep, setKeep] = useState(true);
+  const [older, setOlder] = useState<RenderRecord[]>([]);
+  const [end, setEnd] = useState(false);
+  useEffect(() => { setOlder([]); setEnd(false); }, [project.renders]);
   const [submitting, setSubmitting] = useState(false);
   const busy = submitting || activeJob?.status === 'queued' || activeJob?.status === 'running'
     || project.status === 'analyzing' || project.status === 'rendering';
-  const renders = project.renders.filter((r) => r.variant === 'clean' && r.quality === 'final')
+  const history = [...project.renders, ...older];
+  const more = history.length >= 20 && !end;
+  const renders = history.filter((r) => r.variant === 'clean' && r.quality === 'final')
     .map((r) => activeJob?.type === 'render' && (activeJob.status === 'queued' || activeJob.status === 'running')
       && (r.status === 'queued' || r.status === 'running')
       ? { ...r, status: activeJob.status, progress: activeJob.progress, message: activeJob.message }
@@ -190,7 +208,7 @@ export default function RenderPanel({ project, activeJob, onRender, children }: 
   const submit = async () => {
     setSubmitting(true);
     try {
-      await onRender(container, encoder);
+      await onRender(container, encoder, keep);
     } finally {
       setSubmitting(false);
     }
@@ -224,6 +242,7 @@ export default function RenderPanel({ project, activeJob, onRender, children }: 
               {encoder === 'copy' && <option value="webm">WebM</option>}
             </select>
           </label>
+          <label><input type="checkbox" checked={keep} disabled={busy} onChange={e => setKeep(e.target.checked)} /> {t('render.keep')}</label>
           <button type="button" className="btn primary" disabled={busy || !project.preflight.variants.clean.ready} onClick={submit}>
             <Icon name="export" />{submitting ? t('render.choosing') : project.status === 'rendering' ? t('render.jobRunning') : t('render.renderButton')}
           </button>
@@ -232,12 +251,17 @@ export default function RenderPanel({ project, activeJob, onRender, children }: 
         <p className="hint">{t('render.chooseHint')}</p>
       </section>
       {children}
-      {renders.length > 0 && (
+      {(renders.length > 0 || more) && (
         <section className="card renders-list">
           <h2>{t('render.history')}</h2>
           {renders.map((r) => (
-            <RenderRow key={r.id} project={project} render={r} defaultOpen={r.id === newestDoneId} />
+            <RenderRow key={r.id} project={project} render={r} defaultOpen={r.id === newestDoneId}
+              remove={busy ? undefined : () => {
+                if (window.confirm(t('render.confirm'))) void api.removeRender(project.id, r.id).then(onRefresh).catch(onError);
+              }} />
           ))}
+          {more && <button className="btn small" disabled={busy} onClick={() => void api.history(project.id, history.length)
+            .then(rows => { setOlder([...older, ...rows]); setEnd(rows.length < 20); }).catch(onError)}>{t('render.older')}</button>}
         </section>
       )}
     </>

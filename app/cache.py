@@ -21,14 +21,18 @@ def stable_key(payload: dict) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def file_hash(path: str | Path, chunk: int = 1 << 20) -> str:
+def file_hash(path: str | Path, chunk: int = 1 << 20, *, check_stop=None, progress=None) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as fh:
         while True:
             block = fh.read(chunk)
             if not block:
                 break
+            if check_stop:
+                check_stop()
             h.update(block)
+            if progress:
+                progress(fh.tell())
     return h.hexdigest()
 
 

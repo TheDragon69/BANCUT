@@ -56,6 +56,9 @@ function ProjectView({
   const [job, setJob] = useState<Job | null>(initialJob);
   const [waveform, setWaveform] = useState<number[]>([]);
   const [waveformNonce, setWaveformNonce] = useState(0);
+  const [seekRequest, setSeekRequest] = useState<{time: number} | null>(null);
+  const [proxy, setProxy] = useState(false);
+  const jump = (time: number) => { setSeekRequest({time}); setTab('review'); };
   const [stopping, setStopping] = useState(false);
   const [tab, setTab] = useState<ProjectTab>('review');
   const requestSeq = useRef(0);
@@ -94,7 +97,7 @@ function ProjectView({
   }, [project?.id, projectStatus, waveformNonce]);
 
   const jobActive = Boolean(job && (job.status === 'queued' || job.status === 'running'));
-  const projectActive = project?.status === 'analyzing' || project?.status === 'rendering';
+  const projectActive = project?.preview_busy || project?.status === 'analyzing' || project?.status === 'rendering';
   const busy = jobActive || projectActive;
   const jobId = job?.id ?? null;
   const jobStatus = job?.status ?? null;
@@ -177,9 +180,9 @@ function ProjectView({
   );
 
   const startRender = useCallback(
-    async (container: Container | 'auto', encoder: VideoEncoder): Promise<boolean> => {
+    async (container: Container | 'auto', encoder: VideoEncoder, keep: boolean): Promise<boolean> => {
       try {
-        const res = await api.startRender(projectId, container, encoder);
+        const res = await api.startRender(projectId, container, encoder, keep);
         if (!res) return false; // Cancelled the native Save As dialog.
         requestSeq.current += 1;
         setJob(res.job);
@@ -289,7 +292,7 @@ function ProjectView({
 
   const stop = async (command: 'pause' | 'cancel') => {
     if (!job) return;
-    if (command === 'cancel' && !window.confirm(t('project.confirmCancel'))) return;
+    if (command === 'cancel' && !window.confirm(t(job.type === 'analyze' ? 'project.confirmCancel' : 'project.cancelJob'))) return;
     setStopping(true);
     try {
       await api.stopAnalysis(job.id, command);
@@ -303,11 +306,13 @@ function ProjectView({
     <div className="job-banner" role="status">
       <div className="job-banner-head">
         <Icon name="waveform" />
-        <strong>{job.type === 'render' ? t('project.jobRendering') : t('project.jobAnalyzing')}</strong>
+        <strong>{job.type === 'preview' ? t('job.preview') : job.type === 'render' ? t('project.jobRendering') : t('project.jobAnalyzing')}</strong>
         <span className="muted">{localizeMessage(t, job.message) || (job.status === 'queued' ? t('project.queued') : t('project.working'))}</span>
         <span className="spacer" />
-        {job.type === 'analyze' && (stopping ? <span>{t('project.stopping')}</span> : <>
-          <button type="button" className="btn small" onClick={() => void stop('pause')}>{t('player.pause')}</button>
+        {!!job.queue_position && <span>{t('project.position')} #{job.queue_position}</span>}
+        {!!job.eta_seconds && <span>{t('project.eta')} {fmtDuration(job.eta_seconds)}</span>}
+        {(stopping ? <span>{t('project.stopping')}</span> : <>
+          {job.type === 'analyze' && <button type="button" className="btn small" onClick={() => void stop('pause')}>{t('player.pause')}</button>}
           <button type="button" className="btn small ghost" onClick={() => void stop('cancel')}>{t('common.cancel')}</button>
         </>)}
         <span className="mono">{Math.round(job.progress * 100)}%</span>
@@ -341,6 +346,11 @@ function ProjectView({
           </div>
         </div>
         <div className="project-header-actions">
+          {project.linked && <>
+            <span className="pill subtle">{t('upload.linked')}</span>
+            <button className="btn small" disabled={busy} onClick={() => void api.relink(projectId)
+              .then(p => { if (p) setProject(p); }).catch(e => notify('error', errorLines(e)))}>{t('upload.relink')}</button>
+          </>}
           <button
             type="button"
             className="btn small ghost"
@@ -367,22 +377,25 @@ function ProjectView({
             <section className="card player-card">
               <div className="card-head compact">
                 <h2>{t('project.playerTitle')}</h2>
-                <span className="muted small-text">{t('project.playerSubtitle')}</span>
+                {project.source_url && (project.preview_ready ?
+                  <button className="btn small" onClick={() => setProxy(!proxy)}>{t(proxy ? 'player.original' : 'player.proxy')}</button> :
+                  <button className="btn small" disabled={busy} onClick={() => void api.preview(projectId)
+                    .then(({job}) => setJob(job)).catch(e => notify('error', errorLines(e)))}>{t('player.make')}</button>)}
               </div>
               {project.source_url ? <PlayerPanel
-                active={tab === 'review'}
+                active={tab === 'review'} proxy={proxy && project.preview_ready} seekRequest={seekRequest}
                 projectId={project.id}
                 duration={project.media?.duration ?? 0}
                 waveform={waveform}
                 detections={project.detections}
-              /> : <p className="hint">{t('library.reimport')}</p>}
+              /> : <p className="hint">{t(project.linked ? 'upload.missing' : 'library.reimport')}</p>}
             </section>
           </div>
           <aside className="review-side">
             <RenderSide
               project={project}
               activeJob={job}
-              onRender={startRender}
+              onRender={startRender} onRefresh={loadProject} onError={e => notify('error', errorLines(e))}
             />
           </aside>
         </div>
@@ -393,7 +406,7 @@ function ProjectView({
           <div className="card-head">
             <h2>{t('project.tabTranscript')}</h2>
           </div>
-          <TranscriptPanel project={project} refreshKey={waveformNonce} onUpload={uploadTranscript} />
+          <TranscriptPanel onSeek={jump} project={project} refreshKey={waveformNonce} onUpload={uploadTranscript} />
         </section>
       )}
 
@@ -405,7 +418,7 @@ function ProjectView({
               {t('project.captionsSubtitle')}
             </span>
           </div>
-          <CaptionsPanel
+          <CaptionsPanel onSeek={jump}
             projectId={project.id}
             refreshToken={`${project.plan_hash}:${project.updated_at}:${waveformNonce}`}
           />

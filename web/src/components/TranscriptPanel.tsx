@@ -1,45 +1,22 @@
 import { useI18n } from '../i18n';
-import { useEffect, useRef, useState } from 'react';
-import { api } from '../api';
-import type { Project, Transcript } from '../types';
-import { fmtClock } from '../util';
+import { useRef, useState } from 'react';
+import CueList from './CueList';
+import type { Project, CuePage } from '../types';
+
 
 interface Props {
   project: Project;
+  onSeek: (time: number) => void;
   refreshKey: number;
   onUpload: (file: File) => Promise<boolean>;
 }
 
-export default function TranscriptPanel({ project, refreshKey, onUpload }: Props) {
+export default function TranscriptPanel({ project, refreshKey, onUpload, onSeek }: Props) {
   const { t } = useI18n();
-  const [transcript, setTranscript] = useState<Transcript | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [transcript, setTranscript] = useState<CuePage | null>(null);
   const [uploading, setUploading] = useState(false);
   const [fileName, setFileName] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    api
-      .getTranscript(project.id)
-      .then((data) => {
-        if (!cancelled) {
-          setTranscript(data);
-          setError(null);
-        }
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [project.id, refreshKey, project.updated_at]);
 
   const upload = async () => {
     const file = fileRef.current?.files?.[0];
@@ -57,7 +34,6 @@ export default function TranscriptPanel({ project, refreshKey, onUpload }: Props
 
   return (
     <div className="transcript-panel">
-      {error && <div className="inline-error">{error}</div>}
       <div className="transcript-summary">
         <div>
           <span className="pill subtle">{t('transcript.source', { value: transcript?.source ?? project.transcript_filename ?? t('transcript.none') })}</span>
@@ -70,8 +46,8 @@ export default function TranscriptPanel({ project, refreshKey, onUpload }: Props
             <span key={device} className="pill subtle">{device === 'cuda' ? 'GPU (CUDA)' : 'CPU'}</span>
           ))}
           {transcript?.language && <span className="pill subtle">{t('transcript.lang', { value: transcript.language })}</span>}
-          <span className="pill subtle">{t('transcript.cues', { count: transcript?.cues.length ?? 0 })}</span>
-          <span className="pill subtle">{t('transcript.words', { count: transcript?.words.length ?? 0 })}</span>
+          <span className="pill subtle">{t('transcript.cues', { count: Number(analysis.cue_count ?? 0) })}</span>
+          <span className="pill subtle">{t('transcript.words', { count: transcript?.word_count ?? 0 })}</span>
           {typeof analysis.total_ms === 'number' && (
             <span className="pill subtle">{t('transcript.analysisTime', { ms: Math.round(Number(analysis.total_ms)) })}</span>
           )}
@@ -92,36 +68,7 @@ export default function TranscriptPanel({ project, refreshKey, onUpload }: Props
         </p>
       </div>
 
-      {loading && <div className="empty-state small">{t('transcript.loading')}</div>}
-      {!loading && !transcript && (
-        <div className="empty-state small">
-          {t('transcript.empty')}
-        </div>
-      )}
-      {transcript && transcript.cues.length > 0 && (
-        <div className="table-scroll">
-          <table className="data-table compact">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>{t('transcript.colStart')}</th>
-                <th>{t('transcript.colEnd')}</th>
-                <th>{t('transcript.colText')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {transcript.cues.map((cue, index) => (
-                <tr key={cue.id} className="cue-row">
-                  <td className="muted">{index + 1}</td>
-                  <td className="mono">{fmtClock(cue.start)}</td>
-                  <td className="mono">{fmtClock(cue.end)}</td>
-                  <td>{cue.text}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <CueList key={project.updated_at + refreshKey} projectId={project.id} onSeek={onSeek} onPage={setTranscript} />
     </div>
   );
 }

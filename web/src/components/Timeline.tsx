@@ -9,7 +9,7 @@ interface Props {
   projectId: string;
   duration: number;
   waveform: number[];
-  detections: Detection[];
+  detections: Pick<Detection, 'id' | 'start' | 'end'>[];
   currentTime: number;
   onSeek: (time: number) => void;
 }
@@ -22,6 +22,10 @@ export default function Timeline({ projectId, duration, waveform, detections, cu
   const canvas = useRef<HTMLCanvasElement>(null);
   const [width, setWidth] = useState(0);
   const [preview, setPreview] = useState<number | null>(null);
+  const drag = useRef<number | null>(null);
+  const [scrub, setScrub] = useState<number | null>(null);
+  const frame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
   const [follow, setFollow] = useState(true);
   const [view, setView] = useState({ start: 0, span: Infinity });
   const [detail, setDetail] = useState<{ key: string; peaks: number[] } | null>(null);
@@ -115,10 +119,20 @@ export default function Timeline({ projectId, duration, waveform, detections, cu
     return out;
   }, [start, end, span, width]);
 
+  const ends = useMemo(() => {
+    let end = 0;
+    return detections.map(d => end = Math.max(end, d.end));
+  }, [detections]);
   const groups = useMemo(() => {
     const out: { first: number; last: number; from: number; to: number }[] = [];
     const spacing = span * 44 / Math.max(1, width);
-    for (let i = 0; i < detections.length; i++) {
+    let lo = 0, hi = ends.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (ends[mid] <= start) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i < detections.length; i++) {
       const d = detections[i];
       if (d.start >= end) break;
       if (d.end <= start) continue;
@@ -129,9 +143,9 @@ export default function Timeline({ projectId, duration, waveform, detections, cu
       } else out.push({ first: i, last: i, from: d.start, to: d.end });
     }
     return out;
-  }, [detections, start, end, span, width]);
+  }, [detections, ends, start, end, span, width]);
 
-  const sliderTime = Math.max(start, Math.min(end, currentTime));
+  const sliderTime = scrub ?? Math.max(start, Math.min(end, currentTime));
   const focus = currentTime >= start && currentTime <= end ? currentTime : start + span / 2;
   return (
     <div className="timeline-wrap" data-nsd-interaction="">
@@ -140,16 +154,33 @@ export default function Timeline({ projectId, duration, waveform, detections, cu
       </div>
       <div className="timeline-track" ref={track}>
         <canvas aria-hidden="true" ref={canvas} />
-        <div className="timeline-progress" style={{ width: percent(currentTime) }} />
+        <div className="timeline-progress" style={{ width: percent(scrub ?? currentTime) }} />
         <input type="range" min={start} max={end} step="any" value={sliderTime}
           aria-label={t('timeline.seekAria')} aria-valuetext={fmtClock(sliderTime)}
           onPointerMove={event => {
             const rect = event.currentTarget.getBoundingClientRect();
             setPreview(start + span * clamp((event.clientX - rect.left) / rect.width, 1));
           }}
-          onPointerLeave={() => setPreview(null)} onPointerCancel={() => setPreview(null)}
-          onPointerUp={() => setPreview(null)}
-          onChange={event => onSeek(event.currentTarget.valueAsNumber)}
+          onPointerDown={event => {
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drag.current = event.currentTarget.valueAsNumber;
+          }}
+          onPointerLeave={() => setPreview(null)}
+          onLostPointerCapture={() => { cancelAnimationFrame(frame.current); drag.current = null; setScrub(null); setPreview(null); }}
+          onPointerUp={() => {
+            if (drag.current !== null) onSeek(drag.current);
+            drag.current = null;
+            cancelAnimationFrame(frame.current);
+            setScrub(null);
+            setPreview(null);
+          }}
+          onChange={event => {
+            const value = event.currentTarget.valueAsNumber;
+            if (drag.current === null) return onSeek(value);
+            drag.current = value;
+            cancelAnimationFrame(frame.current);
+            frame.current = requestAnimationFrame(() => setScrub(value));
+          }}
           onKeyDown={event => {
             if (event.key.startsWith('Arrow')) {
               event.preventDefault();
@@ -174,7 +205,7 @@ export default function Timeline({ projectId, duration, waveform, detections, cu
             </span>
           </button>;
         })}
-        {currentTime >= start && currentTime <= end && <div className="playhead" style={{ left: percent(currentTime) }} />}
+        {currentTime >= start && currentTime <= end && <div className="playhead" style={{ left: percent(scrub ?? currentTime) }} />}
         {preview !== null && <span className="time-preview mono" style={{ left: `clamp(48px, ${percent(preview)}, 100% - 48px)` }}>{fmtClock(preview)}</span>}
       </div>
       {span < total && <input className="timeline-pan" type="range" min={0} max={total - span} step="any"

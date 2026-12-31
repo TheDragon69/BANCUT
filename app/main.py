@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, analysis, asr, cache, config, db, ffmpeg, jobs, planner, preflight, render
-from . import destination
+from . import destination, storage, previews, transfers
 from .models import (
     PreflightReport,
     Project,
@@ -38,27 +38,33 @@ from .transcripts import parse_transcript
 _storage_lock = threading.Lock()
 _writers = 0
 _cleaning = False
+_editing: set[str] = set()
 
 
 async def _storage_access(request: Request):
     global _writers, _cleaning
     path = request.scope["route"].path
-    cleanup = request.method == "DELETE" and path in {"/api/projects/{project_id}", "/api/cache-and-projects"}
-    if not cleanup and (request.method == "GET" or not path.startswith(("/api/projects", "/api/cache"))):
+    cleanup = request.method == "DELETE" and (path in {"/api/projects/{project_id}", "/api/cache-and-projects"} or "/renders/" in path)
+    transfer = path.startswith("/api/transfers")
+    if not transfer and (request.method == "GET" or not path.startswith(("/api/projects", "/api/cache"))):
         yield
         return
     origin = request.headers.get("origin")
-    if cleanup and origin and origin != f"{request.url.scheme}://{request.url.netloc}":
+    if (cleanup or transfer) and origin and origin != f"{request.url.scheme}://{request.url.netloc}":
         raise HTTPException(403, "Use the local studio to delete files.")
+    pid = request.path_params.get("project_id")
     with _storage_lock:
-        if _cleaning or (cleanup and _writers):
+        if _cleaning or (cleanup and _writers) or pid in _editing:
             raise HTTPException(409, "Storage is busy. Try again after the current operation.")
+        if pid:
+            _editing.add(pid)
         _writers += 1
         _cleaning = cleanup
     try:
         yield
     finally:
         with _storage_lock:
+            _editing.discard(pid)
             _writers -= 1
             _cleaning = False
 
@@ -71,7 +77,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(transfers.router)
 db.init_db()
+jobs.manager.recover()
 
 VIDEO_MIME = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
               ".mkv": "video/x-matroska", ".avi": "video/x-msvideo", ".ts": "video/mp2t", ".flv": "video/x-flv",
@@ -91,35 +99,48 @@ def _pdir(project_id: str) -> Path:
     return config.PROJECTS_DIR / project_id
 
 
-def _get_project(project_id: str) -> Project:
-    project = db.get_project(project_id)
+def _get_project(project_id: str, *, header=False) -> Project:
+    project = db.header(project_id) if header else db.get_project(project_id, history_limit=20)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found.")
     return project
 
 
-def _project_payload(project: Project) -> dict:
-    payload = project.model_dump()
+def _project_payload(project: Project, *, compact=False) -> dict:
+    omitted = {"source_identity"}
+    if compact:
+        omitted.update(("slots", "detections", "renders"))
+    payload = project.model_dump(exclude=omitted)
+    if compact:
+        payload["detections"] = [d.model_dump(include={"id", "start", "end"}) for d in project.detections]
+        payload["renders"] = [r.model_dump(exclude={"qc": {"spans", "metrics", "checks", "warnings"}})
+                              for r in project.renders]
+    payload["linked"] = project.source_identity is not None
+    if payload["linked"]:
+        payload["source_path"] = project.source_filename
+    payload["preview_ready"] = (_pdir(project.id) / "preview.mp4").is_file()
+    payload["preview_busy"] = jobs.manager.active_for_project(project.id, "preview")
     payload["resumable"] = (_pdir(project.id) / "checkpoint" / "manifest.json").is_file()
     payload["plan_hash"] = planner.compute_plan_hash(project)
-    payload["approval_valid"] = planner.approval_is_valid(project)
-    payload["preflight"] = preflight.run_preflight(project, source_available=_has_source(project)).model_dump()
-    payload["source_url"] = f"/api/projects/{project.id}/source" if _has_source(project) else None
+    payload["approval_valid"] = bool(project.approved and project.approval_hash == payload["plan_hash"])
+    available = _has_source(project)
+    payload["preflight"] = preflight.run_preflight(project, source_available=available).model_dump()
+    payload["source_url"] = f"/api/projects/{project.id}/source" if available else None
     return payload
 
 
-def _summary(project: Project) -> ProjectSummary:
+def _summary(project: Project, row) -> ProjectSummary:
     return ProjectSummary(
         id=project.id,
         title=project.title,
         status=project.status,
         mode=project.mode,
         duration=project.media.duration if project.media else 0.0,
-        detections=len(project.detections),
-        slots=len(project.slots),
+        detections=row["detection_count"],
+        slots=row["slot_count"],
         approved=project.approved,
-        approval_valid=planner.approval_is_valid(project),
-        renders=len(project.renders),
+        approval_valid=bool(project.approved and project.approval_hash == row["plan_hash"]),
+        renders=row["render_count"],
         has_video=bool(project.media and project.media.video_codec and _has_source(project)),
         created_at=project.created_at,
         updated_at=project.updated_at,
@@ -143,19 +164,20 @@ async def _save_upload(upload: Request | UploadFile, dest: Path) -> str:
         chunks = _upload_chunks(upload)
     if limit and size is not None and size > limit:
         raise too_large
-    if size and size > shutil.disk_usage(dest.parent).free:
-        raise HTTPException(507, "Not enough free disk space in the BANCUT data folder for this video.")
     total = 0
     digest = hashlib.sha256()
     try:
-        async with await anyio.open_file(dest, "wb") as out:
-            async for chunk in chunks:
-                total += len(chunk)
-                if limit and total > limit:
-                    raise too_large
-                if chunk:
-                    digest.update(chunk)
-                    await out.write(chunk)
+        with storage.reserve([(dest.parent, size or 0)]):
+            async with await anyio.open_file(dest, "wb") as out:
+                async for chunk in chunks:
+                    total += len(chunk)
+                    if limit and total > limit:
+                        raise too_large
+                    if chunk:
+                        digest.update(chunk)
+                        await out.write(chunk)
+    except storage.SpaceError as exc:
+        raise HTTPException(507, str(exc)) from exc
     except OSError as exc:
         if exc.errno == errno.ENOSPC:
             raise HTTPException(507, "Disk full while saving the video in the BANCUT data folder.") from exc
@@ -168,7 +190,7 @@ async def _save_upload(upload: Request | UploadFile, dest: Path) -> str:
 
 
 def _has_source(project: Project) -> bool:
-    return (_pdir(project.id) / project.source_path).is_file()
+    return storage.available(project)
 
 
 def _require_source(project: Project) -> None:
@@ -223,12 +245,26 @@ def clear_cache_and_projects() -> Response:
         _check_storage(config.CACHE_DIR)
         _check_storage(config.PROJECTS_DIR)
         try:
-            for root in (config.CACHE_DIR, config.PROJECTS_DIR):
+            # Older libraries keep Whisper under cache/huggingface. Clear all
+            # analysis artefacts, including retired cache layouts, without models.
+            if config.CACHE_DIR.exists():
+                for entry in config.CACHE_DIR.iterdir():
+                    if entry.name == "huggingface" or config.MODEL_DIR.is_relative_to(entry):
+                        continue
+                    _check_storage(entry)
+                    if entry.is_dir():
+                        shutil.rmtree(entry)
+                    else:
+                        entry.unlink()
+            for root in (config.DATA_DIR / "transfers", config.PROJECTS_DIR):
+                _check_storage(root)
                 if root.exists():
                     shutil.rmtree(root)
         finally:
             config.ensure_dirs()
         db.delete_all_projects()
+        previews.cues.cache_clear()
+        previews.formatted.cache_clear()
     except OSError as exc:
         raise HTTPException(409, "Cleanup incomplete. Close open files and retry.") from exc
     return Response(status_code=204)
@@ -238,7 +274,7 @@ def clear_cache_and_projects() -> Response:
 
 @app.get("/api/projects")
 def list_projects() -> list[ProjectSummary]:
-    return [_summary(p) for p in db.list_projects()]
+    return [_summary(p, row) for p, row in db.catalog()]
 
 
 @app.post("/api/projects", status_code=201)
@@ -259,9 +295,20 @@ async def upload_video(request: Request, filename: str, title: str = "", languag
     return await _create_project(request, filename, title, "", "clean", language_hint, None)
 
 
+@app.post("/api/transfers/{token}/finish", status_code=201)
+async def finish_transfer(request: Request, token: str):
+    with transfers.session(token) as (folder, state):
+        path = folder / "video.part"
+        digest = await transfers.verify(request, path, state)
+        result = await _create_project(path, state["filename"], state["title"], "", "clean",
+                                       state["language_hint"], None, digest)
+        shutil.rmtree(folder, ignore_errors=True)
+        return result
+
+
 async def _create_project(
-    file: Request | UploadFile, filename: str, title: str | None, description: str,
-    mode: str, language_hint: str, transcript: UploadFile | None,
+    file: Request | UploadFile | Path, filename: str, title: str | None, description: str,
+    mode: str, language_hint: str, transcript: UploadFile | None, source_hash: str | None = None,
 ) -> dict:
     ext = Path(filename).suffix.lower()
     if ext not in config.ALLOWED_VIDEO_EXT:
@@ -277,9 +324,12 @@ async def _create_project(
     source_path = pdir / f"source{ext}"
     try:
         (pdir / "cache-files.txt").write_text("v1\n", encoding="utf-8")
-        source_hash = await _save_upload(file, source_path)
+        if isinstance(file, Path):
+            file.replace(source_path)
+        else:
+            source_hash = await _save_upload(file, source_path)
         try:
-            media = ffmpeg.probe_media(source_path)
+            media = await anyio.to_thread.run_sync(ffmpeg.probe_media, source_path)
         except Exception as exc:
             raise HTTPException(status_code=422, detail=f"FFprobe could not read the uploaded file: {exc}") from exc
         if not media.has_video:
@@ -300,6 +350,8 @@ async def _create_project(
             (pdir / "transcript.json").write_text(json.dumps(parsed, ensure_ascii=False), encoding="utf-8")
             transcript_filename = transcript.filename
     except BaseException:  # Also clean up interrupted uploads.
+        if isinstance(file, Path) and source_path.exists():
+            source_path.replace(file)
         shutil.rmtree(pdir, ignore_errors=True)
         raise
 
@@ -325,8 +377,8 @@ async def _create_project(
 
 
 @app.get("/api/projects/{project_id}")
-def get_project(project_id: str) -> dict:
-    return _project_payload(_get_project(project_id))
+def get_project(project_id: str, compact: bool = False) -> dict:
+    return _project_payload(_get_project(project_id), compact=compact)
 
 
 @app.patch("/api/projects/{project_id}")
@@ -348,7 +400,7 @@ def patch_project(project_id: str, patch: ProjectPatch) -> dict:
         setattr(project, key, value)
     if project.status == "rendered":
         project.status = "review"
-    db.save_project(project)
+    db.save_project(project, changes=set())
     return _project_payload(project)
 
 
@@ -372,6 +424,8 @@ def delete_project(project_id: str):
     except OSError as exc:
         raise HTTPException(409, "Cleanup incomplete. Close open files and retry.") from exc
     db.delete_project(project.id)
+    previews.cues.cache_clear()
+    previews.formatted.cache_clear()
     return Response(status_code=204)
 
 
@@ -382,7 +436,7 @@ def analyze_project(project_id: str) -> dict:
     if jobs.manager.active_for_project(project.id):
         raise HTTPException(status_code=409, detail="A job is already running for this project.")
     project.status = "analyzing"
-    db.save_project(project)
+    db.save_project(project, changes=set())
     job = jobs.manager.submit_analyze(project.id)
     return {"job": job.model_dump()}
 
@@ -408,14 +462,14 @@ async def upload_transcript(project_id: str, file: UploadFile = File(...)) -> di
     shutil.rmtree(_pdir(project.id) / "checkpoint", ignore_errors=True)
     project.transcript_filename = file.filename
     project.status = "analyzing"
-    db.save_project(project)
+    db.save_project(project, changes=set())
     job = jobs.manager.submit_analyze(project.id)
     return {"job": job.model_dump(), "cues": len(parsed["cues"]), "words": len(parsed["words"])}
 
 
 @app.get("/api/projects/{project_id}/transcript")
 def get_transcript(project_id: str) -> Response:
-    _get_project(project_id)
+    _get_project(project_id, header=True)
     path = _pdir(project_id) / "transcript.json"
     if not path.exists():
         raise HTTPException(status_code=404, detail="No transcript available for this project.")
@@ -427,7 +481,7 @@ def get_transcript(project_id: str) -> Response:
 def get_waveform(project_id: str, start: float = Query(0, ge=0, le=1e7),
                  end: float | None = Query(None, gt=0, le=1e7),
                  buckets: int = Query(480, ge=1, le=4096)) -> list[float]:
-    project = _get_project(project_id)
+    project = _get_project(project_id, header=True)
     path = _pdir(project.id) / "waveform.json"
     if end is None and not start and buckets == 480 and path.exists():
         return json.loads(path.read_bytes())
@@ -446,10 +500,10 @@ def get_waveform(project_id: str, start: float = Query(0, ge=0, le=1e7),
 
 @app.get("/api/projects/{project_id}/source")
 def get_source(project_id: str) -> FileResponse:
-    project = _get_project(project_id)
+    project = _get_project(project_id, header=True)
     path = _pdir(project.id) / project.source_path
-    if not path.exists():
-        raise HTTPException(status_code=404, detail="Source media is missing.")
+    if not storage.available(project):
+        raise HTTPException(status_code=404, detail="Source media is missing or changed.")
     mime = VIDEO_MIME.get(path.suffix.lower(), "application/octet-stream")
     return FileResponse(path, media_type=mime)
 
@@ -465,6 +519,7 @@ def get_preflight(project_id: str) -> PreflightReport:
 @app.patch("/api/projects/{project_id}/slots/{slot_id}")
 def patch_slot(project_id: str, slot_id: str, patch: SlotPatch) -> dict:
     project = _get_project(project_id)
+    _idle(project_id)
     slot = next((s for s in project.slots if s.id == slot_id), None)
     if not slot:
         raise HTTPException(status_code=404, detail="Slot not found.")
@@ -502,13 +557,14 @@ def patch_slot(project_id: str, slot_id: str, patch: SlotPatch) -> dict:
             setattr(slot, key, getattr(patch, key))
     if project.status == "rendered":
         project.status = "review"
-    db.save_project(project)
+    db.save_project(project, changes={slot.id})
     return _project_payload(project)
 
 
 @app.post("/api/projects/{project_id}/slots", status_code=201)
 def add_manual_slot(project_id: str, req: ManualSlotCreate) -> dict:
     project = _get_project(project_id)
+    _idle(project_id)
     duration = project.media.duration if project.media else None
     if req.end <= req.start + 0.02:
         raise HTTPException(status_code=422, detail="End must be at least 0.02s after start.")
@@ -537,13 +593,14 @@ def add_manual_slot(project_id: str, req: ManualSlotCreate) -> dict:
     project.slots.sort(key=lambda s: (s.start, s.end))
     if project.status == "rendered":
         project.status = "review"
-    db.save_project(project)
+    db.save_project(project, changes={slot.id})
     return _project_payload(project)
 
 
 @app.delete("/api/projects/{project_id}/slots/{slot_id}")
 def delete_manual_slot(project_id: str, slot_id: str) -> dict:
     project = _get_project(project_id)
+    _idle(project_id)
     slot = next((s for s in project.slots if s.id == slot_id), None)
     if not slot:
         raise HTTPException(status_code=404, detail="Slot not found.")
@@ -552,7 +609,7 @@ def delete_manual_slot(project_id: str, slot_id: str) -> dict:
     project.slots = [s for s in project.slots if s.id != slot_id]
     if project.status == "rendered":
         project.status = "review"
-    db.save_project(project)
+    db.save_project(project, changes={slot.id})
     return _project_payload(project)
 
 
@@ -561,15 +618,14 @@ def delete_manual_slot(project_id: str, slot_id: str) -> dict:
 @app.post("/api/projects/{project_id}/approve")
 def approve_plan(project_id: str, req: ApproveRequest) -> dict:
     project = _get_project(project_id)
+    _idle(project_id)
     if not req.approved:
         project.approved = False
         project.approval_hash = None
         project.approved_at = None
         project.status = "review" if project.status == "rendered" else project.status
-        db.save_project(project)
+        db.save_project(project, changes=set())
         return _project_payload(project)
-    if jobs.manager.active_for_project(project.id):
-        raise HTTPException(status_code=409, detail="Wait for the running job to finish before approving.")
     errors = _approval_errors(project)
     if errors:
         raise HTTPException(status_code=422, detail={"message": "The plan is not ready for approval.", "errors": errors})
@@ -577,7 +633,7 @@ def approve_plan(project_id: str, req: ApproveRequest) -> dict:
     project.approved_by = (req.approved_by or "Reviewer").strip()[:80] or "Reviewer"
     project.approved_at = db.now_iso()
     project.approval_hash = planner.compute_plan_hash(project)
-    db.save_project(project)
+    db.save_project(project, changes=set())
     return _project_payload(project)
 
 
@@ -619,18 +675,33 @@ def start_render(project_id: str, req: RenderRequest, request: Request):
         except (OSError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+        if target.path.is_relative_to(config.DATA_DIR) and any(
+                target.path.is_relative_to(root) for root in (config.CACHE_DIR, config.DATA_DIR / "transfers")):
+            raise HTTPException(422, "Choose a destination outside the cache.")
+        if any(other.source_identity and (target.path == storage.source(other) or
+               (target.original and target.original[:2] == other.source_identity[:2])) for other in db.list_projects()):
+            raise HTTPException(422, "Cannot overwrite a linked original.")
+
         # The picker can stay open while another tab edits or reanalyses the project.
         current = _get_project(project.id)
         if jobs.manager.active_for_project(project.id) or current != project:
             raise HTTPException(status_code=409, detail="The project changed. Refresh before rendering.")
-    job, record = jobs.manager.submit_render(project.id, req.variant, req.quality, container, target, req.video_encoder)
+    estimate = RenderRecord(id="estimate", variant=req.variant, container=container, quality=req.quality,
+                            created_at=db.now_iso(), video_encoder=req.video_encoder, keep_stems=req.keep_stems)
+    try:
+        with storage.reserve(storage.export_files(project, estimate, target)):
+            pass
+    except storage.SpaceError as exc:
+        raise HTTPException(507, str(exc)) from exc
+    job, record = jobs.manager.submit_render(project.id, req.variant, req.quality, container, target,
+                                             req.video_encoder, req.keep_stems)
     return {"job": job.model_dump(), "render": record.model_dump()}
 
 
 @app.post("/api/jobs/{job_id}/{command}", status_code=202)
 def control_analysis(job_id: str, command: Literal["pause", "cancel"]):
     if not jobs.manager.stop_analysis(job_id, command):
-        raise HTTPException(409, "Analysis is no longer active.")
+        raise HTTPException(409, "Job is no longer active or does not support this command.")
     return {"requested": command}
 
 
@@ -644,14 +715,13 @@ def get_job(job_id: str):
 
 @app.get("/api/projects/{project_id}/jobs")
 def project_jobs(project_id: str) -> list:
-    _get_project(project_id)
+    _get_project(project_id, header=True)
     return [j.model_dump() for j in db.list_jobs(project_id, limit=20)]
 
 
 @app.get("/api/projects/{project_id}/renders/{render_id}")
 def get_render(project_id: str, render_id: str) -> RenderRecord:
-    project = _get_project(project_id)
-    record = next((r for r in project.renders if r.id == render_id), None)
+    record = db.get_render(project_id, render_id)
     if not record:
         raise HTTPException(status_code=404, detail="Render not found.")
     return record
@@ -659,8 +729,8 @@ def get_render(project_id: str, render_id: str) -> RenderRecord:
 
 @app.get("/api/projects/{project_id}/renders/{render_id}/download/{kind}")
 def download_render(project_id: str, render_id: str, kind: str) -> FileResponse:
-    project = _get_project(project_id)
-    record = next((r for r in project.renders if r.id == render_id), None)
+    project = _get_project(project_id, header=True)
+    record = db.get_render(project_id, render_id)
     if not record:
         raise HTTPException(status_code=404, detail="Render not found.")
     if kind not in RenderOutputs.model_fields:
@@ -686,12 +756,149 @@ def download_render(project_id: str, render_id: str, kind: str) -> FileResponse:
     return FileResponse(full, media_type=media_type, filename=download_name)
 
 
-@app.get("/api/projects/{project_id}/captions")
-def preview_captions(project_id: str, variant: str = Query("clean", pattern="^(edited|clean|adult)$")) -> dict:
-    project = _get_project(project_id)
-    srt, vtt, count = render.preview_captions(project, variant)
-    return {"variant": variant, "srt": srt, "vtt": vtt, "cue_count": count}
+def _idle(pid):
+    if jobs.manager.active_for_project(pid):
+        raise HTTPException(409, "Wait for the current job to finish.")
 
+
+@app.get("/api/projects/{project_id}/renders")
+def render_history(project_id: str, offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
+    _get_project(project_id, header=True)
+    return db.history(project_id, offset, limit)
+
+
+@app.delete("/api/projects/{project_id}/renders/{render_id}", status_code=204)
+def remove_render(project_id: str, render_id: str):
+    _idle(project_id)
+    if not re.fullmatch(r"r_[a-zA-Z0-9_-]+", render_id) or not db.get_render(project_id, render_id):
+        raise HTTPException(404, "Render not found.")
+    folder = _pdir(project_id) / "renders" / render_id
+    _check_storage(folder)
+    try:
+        if folder.exists():
+            shutil.rmtree(folder)
+    except OSError as exc:
+        raise HTTPException(409, "Close the render files and retry.") from exc
+    db.delete_render(project_id, render_id)
+    return Response(status_code=204)
+
+
+@app.get("/api/projects/{project_id}/cues")
+def cue_page(project_id: str, variant: Literal["transcript", "edited", "clean", "adult"] = "transcript",
+             offset: int = Query(0, ge=0), limit: int = Query(60, ge=1, le=200),
+             at: float | None = Query(None, ge=0), search: str = Query("", max_length=500)):
+    try:
+        return previews.page(previews.revision(project_id, variant), offset, limit, at, search)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "Project not found.") from exc
+
+
+@app.get("/api/projects/{project_id}/captions")
+def preview_captions(project_id: str, variant: Literal["edited", "clean", "adult"] = "clean",
+                     format: Literal["srt", "vtt"] | None = None) -> dict:
+    try:
+        key = previews.revision(project_id, variant)
+        formats = (format,) if format else ("srt", "vtt")
+        return {"variant": variant, "cue_count": len(previews.cues(key)[0]),
+                **{fmt: previews.formatted(key, fmt) for fmt in formats}}
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "Project not found.") from exc
+
+
+@app.get("/api/projects/{project_id}/thumbnail")
+def get_thumbnail(project_id: str):
+    project = _get_project(project_id, header=True)
+    _require_source(project)
+    try:
+        return FileResponse(previews.thumbnail(project), media_type="image/jpeg",
+                            headers={"Cache-Control": "private, max-age=3600"})
+    except (OSError, ffmpeg.FFmpegError) as exc:
+        raise HTTPException(404, "Thumbnail unavailable.") from exc
+
+
+@app.post("/api/projects/{project_id}/preview", status_code=202)
+def build_preview(project_id: str):
+    project = _get_project(project_id, header=True)
+    _require_source(project)
+    _idle(project_id)
+    return {"job": jobs.manager.submit_preview(project_id)}
+
+
+@app.get("/api/projects/{project_id}/preview")
+def get_preview(project_id: str):
+    project = _get_project(project_id, header=True)
+    _require_source(project)
+    path = _pdir(project.id) / "preview.mp4"
+    if not path.is_file():
+        raise HTTPException(404, "No preview available.")
+    return FileResponse(path, media_type="video/mp4")
+
+
+def _pick(request, language):
+    local = {"localhost", "127.0.0.1", "::1"}
+    origin = request.headers.get("origin")
+    if (not request.client or request.client.host not in local or request.url.hostname not in local
+            or (origin and origin != f"{request.url.scheme}://{request.url.netloc}")):
+        raise HTTPException(403, "Use the local studio to choose a source.")
+    try:
+        selected = destination.choose_source(language)
+        if selected is None:
+            return None
+        path = selected.resolve(strict=True)
+        if (not path.is_file() or path.suffix.lower() not in config.ALLOWED_VIDEO_EXT or
+                path.is_relative_to(config.DATA_DIR) or path.name.startswith(".bancut-")):
+            raise HTTPException(422, "Choose a video outside BANCUT storage.")
+        return path
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise HTTPException(503, "Unable to open the selected video.") from exc
+
+
+@app.post("/api/projects/link", status_code=201)
+def link_source(request: Request, title: str = "", language_hint: Literal["en", "ru", "auto"] = "auto",
+                ui_language: Literal["en", "ru"] = "en"):
+    path = _pick(request, ui_language)
+    if not path:
+        return Response(status_code=204)
+    try:
+        identity = storage.identity(path)
+        media = ffmpeg.probe_media(path)
+        unchanged = identity == storage.identity(path)
+    except (OSError, ffmpeg.FFmpegError) as exc:
+        raise HTTPException(422, "Cannot read the selected video.") from exc
+    if not media.has_audio or not media.has_video or not unchanged:
+        raise HTTPException(422, "Select a stable video with audio.")
+    pid = "p_" + uuid.uuid4().hex[:12]
+    _pdir(pid).mkdir()
+    (_pdir(pid) / "cache-files.txt").write_text("v1\n", encoding="utf-8")
+    project = Project(id=pid, title=(title.strip() or path.stem)[:160], source_filename=path.name, mode="clean",
+                      language_hint=language_hint, source_path=str(path), source_identity=identity, media=media,
+                      status="analyzing", created_at=db.now_iso(), updated_at=db.now_iso())
+    db.save_project(project)
+    return {"project": _project_payload(project), "job": jobs.manager.submit_analyze(pid)}
+
+
+@app.post("/api/projects/{project_id}/relink")
+def relink(project_id: str, request: Request, ui_language: Literal["en", "ru"] = "en"):
+    project = _get_project(project_id)
+    _idle(project_id)
+    if not project.source_identity:
+        raise HTTPException(409, "Only linked projects can be relinked.")
+    path = _pick(request, ui_language)
+    if not path:
+        return Response(status_code=204)
+    expected = (project.analysis or {}).get("source_hash")
+    try:
+        identity = storage.identity(path)
+        matches = expected and cache.file_hash(path) == expected and identity == storage.identity(path)
+    except OSError as exc:
+        raise HTTPException(409, "Unable to read the selected video.") from exc
+    if not matches:
+        raise HTTPException(409, "Content differs or is unverified. Import as a new project.")
+    if _get_project(project_id) != project:
+        raise HTTPException(409, "Project changed. Refresh and retry.")
+    project.source_path, project.source_identity, project.source_filename = str(path), identity, path.name
+    db.save_project(project, changes=set())
+    return _project_payload(project)
 
 
 # ============================================================ static frontend

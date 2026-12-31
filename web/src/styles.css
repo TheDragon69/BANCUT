@@ -118,7 +118,7 @@ button, .btn, summary, select { transition: background-color .14s, color .14s, b
   color: var(--signal); pointer-events: none;
 }
 .signal.right { left: auto; right: 0; transform: scaleX(-1); }
-.import-actions { margin: 22px 0 14px; gap: 8px; }
+.import-actions { flex-wrap: wrap; justify-content: center; margin: 22px 0 14px; gap: 8px; }
 .import-actions .btn { min-height: 40px; }
 .import-actions .square { width: 40px; }
 .import-actions .primary { padding-inline: 20px; }
@@ -147,7 +147,7 @@ button, .btn, summary, select { transition: background-color .14s, color .14s, b
   background: var(--raised); color: var(--faint); overflow: hidden; border-radius: 5px; position: relative;
   width: 86px; aspect-ratio: 16/9; flex: none; display: grid; place-items: center;
 }
-.thumbnail video { position: absolute; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none; }
+.thumbnail img { position: absolute; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none; }
 .thumbnail .loaded { opacity: 1; }
 .hits { gap: 6px; }
 .empty-state { text-align: center; display: grid; justify-items: center; padding: 48px 8px; gap: 6px; color: var(--dim); }
@@ -357,4 +357,22 @@ select.speed { width: auto; font-size: var(--small); border: none; padding: 0 3p
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
+}
+
+.cue-tools, .cue-tools form, .cue-selection { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.cue-tools { margin-bottom:12px; }
+.cue-tools input[type="search"] { flex:1 1 200px; }
+.cue-tools form input[required] { width:110px; }
+.cue-viewport { max-height: min(52vh, 600px); overflow:auto; background:var(--rail); }
+.cue-row { position:absolute; width:100%; display:grid; grid-template-columns:52px 245px 1fr;
+  align-items:center; padding:0 12px; cursor:pointer; border-bottom:1px solid var(--line); }
+.cue-row[aria-selected="true"] { background:var(--selected); box-shadow:inset 3px 0 var(--accent); }
+.cue-row span:last-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.cue-row .mono { color:var(--dim); font-size:12px; }
+.cue-selection { margin-top:12px; }
+.cue-selection span { flex:1 1 260px; overflow-wrap:anywhere; white-space:pre-wrap; }
+@media (max-width:740px) {
+  .cue-row { grid-template-columns:44px 1fr; font-size:13px; }
+  .cue-row span:last-child { grid-column:1/-1; }
+  .cue-row .mono { font-size:11px; }
 }
