@@ -357,6 +357,8 @@ BANCUT.exe         Windows desktop launcher (rebuild after every program change)
 
 ## Verification
 
+**v0.6.0 published 2027-01-01.** [Build 53163171914](https://github.com/TheDragon69/BANCUT/actions/runs/53163171914) packaged [4827c54](https://github.com/TheDragon69/BANCUT/commit/4827c54d7326ce42062444b1139b317f9e991312). Windows x64 installer startup and shutdown passed. Ubuntu x64 launched the DEB and both portable formats. Both Linux architectures passed launcher and archive comparisons against the DEBs. The Windows ZIP contained the launcher, backend, scripts and rebuilt UI. Verified the annotated tag, both tagged guides, bilingual GitHub text, all eight download URLs and SHA-256 digests, and latest release status. Native ARM64 and Linux GPU execution remain untested.
+
 ### Long stream speed check on 2027-01-01 · v0.6.0
 
 The test used an isolated library, a linked 15.46 GB H.264/AAC recording lasting 4:29:34.917, Windows x64, an RTX 2070, faster-whisper 1.2.1, CTranslate2 4.9.5 and the installed small model. The reported reference was about ten minutes for analysis and another ten for export. The [previous long recording tests](#long-recordings-on-2026-12-31--v050) give historical measurements. This run did not time a second full pass with the old code. Some tests overlapped. Timings exclude model download and manual review.
@@ -523,6 +525,7 @@ For each program update, revise the affected sections above and both GitHub guid
 
 | Date | Revision | Change and verification |
 |---|---|---|
+| 2027-01-01 | [v0.6.0 published](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.0) | Verified all eight [packages](#verification). Upgrade the whole app. No migration from v0.5.2. Native ARM64 remains untested. |
 | 2027-01-01 | v0.6.0 | Packages the stream, review and storage improvements below for Windows and Linux. No migration from v0.5.2. The [long recording test](#verification) took 10 min 33 s and retained one sample-jump warning. Native ARM64 and Linux GPU testing remain open. |
 | 2027-01-01 | Unreleased after v0.5.2 · long streams | Grouped compatible CUDA decoding requests, added partial progress, measured the muted mix before selecting normalization and separated the loudness estimate from encoding. No migration or reanalysis required. [Checks](#verification) covered 155 tests, real CUDA analysis, checkpoint replay, full MP4 export, production web build, Windows desktop launch and shutdown, and bilingual guide links. Clean and edited smoke exports passed. The unedited smoke export retained its original loudness warning. Labeled long-form recall, listening tests and Linux GPU behavior remain open. |
 | 2027-01-01 | Unreleased after v0.5.2 | Indexed word context, reused detection and search results, simplified subtitle parsing and SQLite reads, reduced waveform allocations and skipped PCM reads for restored windows. No migration or reanalysis required. [Checks](#verification) covered 148 tests, three exports, CUDA checkpoint replay, comparative benchmarks, the production build and Windows startup and shutdown. Linux shell syntax and guide links passed. Native Linux and long real speech remain untested for these changes. |
