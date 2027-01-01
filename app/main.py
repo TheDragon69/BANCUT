@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, analysis, asr, cache, config, db, ffmpeg, jobs, planner, preflight, render
-from . import destination, storage, previews, transfers
+from . import destination, storage, previews, profanity, transfers
 from .models import (
     PreflightReport,
     Project,
@@ -39,6 +39,7 @@ _storage_lock = threading.Lock()
 _writers = 0
 _cleaning = False
 _editing: set[str] = set()
+_REPLACEMENT_LIMIT = 20 * storage.MiB
 
 
 async def _storage_access(request: Request):
@@ -106,13 +107,13 @@ def _get_project(project_id: str, *, header=False) -> Project:
     return project
 
 
-def _project_payload(project: Project, *, compact=False) -> dict:
+def _project_payload(project: Project, *, compact=False, plan_hash: str | None = None) -> dict:
     omitted = {"source_identity"}
     if compact:
         omitted.update(("slots", "detections", "renders"))
     payload = project.model_dump(exclude=omitted)
     if compact:
-        payload["detections"] = [d.model_dump(include={"id", "start", "end"}) for d in project.detections]
+        payload["detections"] = [{"id": d.id, "start": d.start, "end": d.end} for d in project.detections]
         payload["renders"] = [r.model_dump(exclude={"qc": {"spans", "metrics", "checks", "warnings"}})
                               for r in project.renders]
     payload["linked"] = project.source_identity is not None
@@ -121,9 +122,9 @@ def _project_payload(project: Project, *, compact=False) -> dict:
     payload["preview_ready"] = (_pdir(project.id) / "preview.mp4").is_file()
     payload["preview_busy"] = jobs.manager.active_for_project(project.id, "preview")
     payload["resumable"] = (_pdir(project.id) / "checkpoint" / "manifest.json").is_file()
-    payload["plan_hash"] = planner.compute_plan_hash(project)
+    payload["plan_hash"] = plan_hash or planner.compute_plan_hash(project)
     payload["approval_valid"] = bool(project.approved and project.approval_hash == payload["plan_hash"])
-    available = _has_source(project)
+    available = storage.available(project)
     payload["preflight"] = preflight.run_preflight(project, source_available=available).model_dump()
     payload["source_url"] = f"/api/projects/{project.id}/source" if available else None
     return payload
@@ -141,7 +142,7 @@ def _summary(project: Project, row) -> ProjectSummary:
         approved=project.approved,
         approval_valid=bool(project.approved and project.approval_hash == row["plan_hash"]),
         renders=row["render_count"],
-        has_video=bool(project.media and project.media.video_codec and _has_source(project)),
+        has_video=bool(project.media and project.media.video_codec and storage.available(project)),
         created_at=project.created_at,
         updated_at=project.updated_at,
     )
@@ -189,12 +190,34 @@ async def _save_upload(upload: Request | UploadFile, dest: Path) -> str:
     return digest.hexdigest()
 
 
-def _has_source(project: Project) -> bool:
-    return storage.available(project)
+def _store_transcript(file: UploadFile, folder: Path, replace: bool = False) -> tuple[int, int]:
+    """Parse and atomically save a spooled upload on a worker thread."""
+    filename = file.filename or ""
+    if Path(filename).suffix.lower() not in config.ALLOWED_TRANSCRIPT_EXT:
+        raise HTTPException(422, "Transcript must be .srt, .vtt or .json.")
+    if replace and file.size is not None and file.size > _REPLACEMENT_LIMIT:
+        raise HTTPException(413, "Transcript is too large.")
+    data = file.file.read(_REPLACEMENT_LIMIT + 1 if replace else -1)
+    if replace and len(data) > _REPLACEMENT_LIMIT:
+        raise HTTPException(413, "Transcript is too large.")
+    try:
+        parsed = parse_transcript(filename, data)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if replace:
+        parsed["filename"] = filename
+    asr.atomic_json(folder / "transcript.json", parsed)
+    return len(parsed["cues"]), len(parsed["words"])
+
+
+def _clear_review_caches() -> None:
+    previews.cues.cache_clear()
+    previews.formatted.cache_clear()
+    profanity.clear_match_cache()
 
 
 def _require_source(project: Project) -> None:
-    if not _has_source(project):
+    if not storage.available(project):
         raise HTTPException(409, "Source media is missing.")
 
 
@@ -263,8 +286,7 @@ def clear_cache_and_projects() -> Response:
         finally:
             config.ensure_dirs()
         db.delete_all_projects()
-        previews.cues.cache_clear()
-        previews.formatted.cache_clear()
+        _clear_review_caches()
     except OSError as exc:
         raise HTTPException(409, "Cleanup incomplete. Close open files and retry.") from exc
     return Response(status_code=204)
@@ -339,15 +361,7 @@ async def _create_project(
 
         transcript_filename = None
         if transcript is not None and transcript.filename:
-            text_ext = Path(transcript.filename).suffix.lower()
-            if text_ext not in config.ALLOWED_TRANSCRIPT_EXT:
-                raise HTTPException(status_code=422, detail="Transcript must be .srt, .vtt or .json.")
-            data = await transcript.read()
-            try:
-                parsed = parse_transcript(transcript.filename, data)
-            except ValueError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-            (pdir / "transcript.json").write_text(json.dumps(parsed, ensure_ascii=False), encoding="utf-8")
+            await anyio.to_thread.run_sync(_store_transcript, transcript, pdir)
             transcript_filename = transcript.filename
     except BaseException:  # Also clean up interrupted uploads.
         if isinstance(file, Path) and source_path.exists():
@@ -372,13 +386,16 @@ async def _create_project(
         updated_at=now,
     )
     db.save_project(project)
-    job = jobs.manager.submit_analyze(project_id)
-    return {"project": _project_payload(_get_project(project_id)), "job": job.model_dump()}
+    return {"project": _project_payload(project), "job": jobs.manager.submit_analyze(project_id).model_dump()}
 
 
 @app.get("/api/projects/{project_id}")
 def get_project(project_id: str, compact: bool = False) -> dict:
-    return _project_payload(_get_project(project_id), compact=compact)
+    snapshot = db.project_snapshot(project_id, history_limit=20)
+    if not snapshot:
+        raise HTTPException(404, "Project not found.")
+    project, plan_hash = snapshot
+    return _project_payload(project, compact=compact, plan_hash=plan_hash)
 
 
 @app.patch("/api/projects/{project_id}")
@@ -391,11 +408,9 @@ def patch_project(project_id: str, patch: ProjectPatch) -> dict:
         value = getattr(patch, key)
         if value is None:
             continue
-        if key == "title" and value is not None:
+        if key == "title":
             value = value.strip()[:160] or project.title
-        if key == "tags" and value is not None:
-            value = [t.strip() for t in value if t.strip()][:30]
-        if key == "labels" and value is not None:
+        elif key in ("tags", "labels"):
             value = [t.strip() for t in value if t.strip()][:30]
         setattr(project, key, value)
     if project.status == "rendered":
@@ -406,7 +421,7 @@ def patch_project(project_id: str, patch: ProjectPatch) -> dict:
 
 @app.delete("/api/projects/{project_id}", status_code=204)
 def delete_project(project_id: str):
-    project = _get_project(project_id)
+    project = _get_project(project_id, header=True)
     if jobs.manager.active_for_project(project.id):
         raise HTTPException(status_code=409, detail="A job is still running for this project.")
     folder = _pdir(project.id)
@@ -424,47 +439,32 @@ def delete_project(project_id: str):
     except OSError as exc:
         raise HTTPException(409, "Cleanup incomplete. Close open files and retry.") from exc
     db.delete_project(project.id)
-    previews.cues.cache_clear()
-    previews.formatted.cache_clear()
+    _clear_review_caches()
     return Response(status_code=204)
 
 
 @app.post("/api/projects/{project_id}/analyze")
 def analyze_project(project_id: str) -> dict:
-    project = _get_project(project_id)
+    project = _get_project(project_id, header=True)
     _require_source(project)
     if jobs.manager.active_for_project(project.id):
         raise HTTPException(status_code=409, detail="A job is already running for this project.")
-    project.status = "analyzing"
-    db.save_project(project, changes=set())
+    db.set_status(project.id, "analyzing")
     job = jobs.manager.submit_analyze(project.id)
     return {"job": job.model_dump()}
 
 
 @app.post("/api/projects/{project_id}/transcript")
-async def upload_transcript(project_id: str, file: UploadFile = File(...)) -> dict:
-    project = _get_project(project_id)
+def upload_transcript(project_id: str, file: UploadFile = File(...)) -> dict:
+    project = _get_project(project_id, header=True)
     _require_source(project)
     if jobs.manager.active_for_project(project.id):
         raise HTTPException(status_code=409, detail="A job is already running for this project.")
-    ext = Path(file.filename or "").suffix.lower()
-    if ext not in config.ALLOWED_TRANSCRIPT_EXT:
-        raise HTTPException(status_code=422, detail="Transcript must be .srt, .vtt or .json.")
-    data = await file.read()
-    if len(data) > 20 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="Transcript is too large.")
-    try:
-        parsed = parse_transcript(file.filename or "captions.srt", data)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    parsed["filename"] = file.filename
-    asr.atomic_json(_pdir(project.id) / "transcript.json", parsed)
+    cues, words = _store_transcript(file, _pdir(project.id), replace=True)
     shutil.rmtree(_pdir(project.id) / "checkpoint", ignore_errors=True)
-    project.transcript_filename = file.filename
-    project.status = "analyzing"
-    db.save_project(project, changes=set())
+    db.set_status(project.id, "analyzing", transcript_filename=file.filename)
     job = jobs.manager.submit_analyze(project.id)
-    return {"job": job.model_dump(), "cues": len(parsed["cues"]), "words": len(parsed["words"])}
+    return {"job": job.model_dump(), "cues": cues, "words": words}
 
 
 @app.get("/api/projects/{project_id}/transcript")
@@ -501,7 +501,7 @@ def get_waveform(project_id: str, start: float = Query(0, ge=0, le=1e7),
 @app.get("/api/projects/{project_id}/source")
 def get_source(project_id: str) -> FileResponse:
     project = _get_project(project_id, header=True)
-    path = _pdir(project.id) / project.source_path
+    path = storage.source(project)
     if not storage.available(project):
         raise HTTPException(status_code=404, detail="Source media is missing or changed.")
     mime = VIDEO_MIME.get(path.suffix.lower(), "application/octet-stream")
@@ -511,7 +511,7 @@ def get_source(project_id: str) -> FileResponse:
 @app.get("/api/projects/{project_id}/preflight")
 def get_preflight(project_id: str) -> PreflightReport:
     project = _get_project(project_id)
-    return preflight.run_preflight(project, source_available=_has_source(project))
+    return preflight.run_preflight(project, source_available=storage.available(project))
 
 
 # ============================================================ slots
@@ -644,7 +644,7 @@ def start_render(project_id: str, req: RenderRequest, request: Request):
         raise HTTPException(status_code=422, detail="Project media is missing.")
     if jobs.manager.active_for_project(project.id):
         raise HTTPException(status_code=409, detail="A job is already running for this project. Wait for it to finish.")
-    report = preflight.run_preflight(project, source_available=_has_source(project))
+    report = preflight.run_preflight(project, source_available=storage.available(project))
     state = report.variants.get(req.variant, {})
     if not state.get("ready"):
         raise HTTPException(

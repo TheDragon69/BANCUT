@@ -205,6 +205,23 @@ def _nvenc_options(src: Path, info: dict) -> tuple[list[str], list[str]]:
                                   "or choose original video.") from exc
 
 
+def _measured_filter(project: Project, levels: dict) -> str | None:
+    """Use one measured gain where the mix already fits the 11 LU range."""
+    integrated = levels.get("integrated_lufs")
+    if integrated is None or integrated <= -70 or levels.get("lra", 100) > 11:
+        return None
+    gain = project.target_lufs - integrated
+    # Fast AAC overshot a 3 dB margin on a transient in a real stream.
+    ceiling = project.max_true_peak - 4.0
+    if gain > 20 or project.target_lufs >= ceiling:
+        return None
+    # Limit at 4x the output rate before resampling back to 48 kHz.
+    # Disable the limiter's automatic makeup gain and compensate its lookahead.
+    limit = 10 ** (ceiling / 20)
+    return (f"volume={gain:.3f}dB,aresample=192000,"
+            f"alimiter=limit={limit:.8f}:level=0:latency=1")
+
+
 def _render_edited(
     project: Project,
     variant: str,
@@ -226,11 +243,25 @@ def _render_edited(
         decode, encode = _nvenc_options(src, src_info)
     args = [*decode, "-i", str(src)]
     chain = f"[0:a:0]{ffmpeg.audio_clock(48000)},aformat=sample_fmts=fltp:channel_layouts=stereo"
-    blocks = None
     if edits:
         args += ["-f", "f32le", "-ar", "48000", "-ac", "1", "-i", "pipe:0"]
-        blocks = _gain_blocks(project, edits)
         chain += "[voice];[1:a]pan=stereo|c0=c0|c1=c0[gain];[voice][gain]amultiply"
+    message = "Mixing audio and encoding H.264 on GPU (NVENC)" if src_info else "Mixing audio and muxing copied video"
+    duration = max(.01, project.media.duration)
+    mix_start = .08
+    measured = None
+    if (quality == "final" and duration >= 60 and not src_info
+            and config.setting("FAST_EXPORT", "1") != "0"):
+        # Meter exactly the same repaired stereo track and fades as the encode.
+        # This pass needs no video decode, scratch WAV or true-peak oversampling.
+        meter = chain + ",ebur128=framelog=verbose[levels]"
+        scan = ffmpeg.ffmpeg(
+            [*args, "-filter_complex", meter, "-map", "[levels]", "-f", "null", "-"],
+            blocks=_gain_blocks(project, edits) if edits else None,
+            monitor=lambda t: progress(.08 + .12 * min(1, t / duration), "Measuring mix loudness"),
+        )
+        measured = _measured_filter(project, ffmpeg.loudness_summary(scan.stderr))
+        mix_start = .20
     if record.keep_stems:
         chain += ",asplit=2[orig_stem][mix_in];[mix_in]"
     else:
@@ -239,8 +270,8 @@ def _render_edited(
         # Leave headroom for intersample peaks introduced by lossy encoding.
         # loudnorm buffers its final frames and can emit a timestamp gap on flush.
         # The input clock has already been repaired, so date output by sample count.
-        chain += (f"loudnorm=I={project.target_lufs:.1f}:TP={project.max_true_peak - 3.0:.1f}:LRA=11,"
-                  "aresample=48000,asettb=1/48000,asetpts=N,")
+        chain += measured or f"loudnorm=I={project.target_lufs:.1f}:TP={project.max_true_peak - 3.0:.1f}:LRA=11"
+        chain += ",aresample=48000,asettb=1/48000,asetpts=N,"
     chain += "asplit=2[mix_a][mix_w]"
     video_out = output_file or render_dir / f"video.{container}"
     mix_out = render_dir / "mix.wav"
@@ -249,6 +280,8 @@ def _render_edited(
     # on the decode start. Transient peaks can then exceed the normalized mix.
     audio_codec = (["-c:a", "libopus", "-b:a", "160k"] if container == "webm" else
                    ["-c:a", "aac", "-b:a", "192k", "-aac_pns", "0"])
+    if measured and container != "webm":
+        audio_codec += ["-aac_coder", "fast"]
     args += ["-filter_complex", chain]
     args += ["-map", "0:V:0", "-map", "[mix_a]", *encode, *audio_codec, "-max_muxing_queue_size", "4096"]
     if container in ("mp4", "mov"):
@@ -258,9 +291,8 @@ def _render_edited(
     if stem_orig_out:
         args += ["-map", "[orig_stem]", *pcm, str(stem_orig_out)]
     args += ["-map", "[mix_w]", *pcm, str(mix_out)]
-    message = "Mixing audio and encoding H.264 on GPU (NVENC)" if src_info else "Mixing audio and muxing copied video"
-    duration = max(.01, project.media.duration)
-    ffmpeg.ffmpeg(args, blocks=blocks, monitor=lambda t: progress(.08 + .76 * min(1, t / duration), message))
+    ffmpeg.ffmpeg(args, blocks=_gain_blocks(project, edits) if edits else None,
+                  monitor=lambda t: progress(mix_start + (.84 - mix_start) * min(1, t / duration), message))
     if not video_out.exists():
         raise RenderError("FFmpeg did not produce the output video.")
 
@@ -270,6 +302,7 @@ def _render_edited(
         "video_out": video_out,
         "mix_out": mix_out,
         "stem_orig_out": stem_orig_out,
+        "normalization": "measured" if measured else ("dynamic" if quality == "final" else "off"),
     }
 
 
@@ -502,6 +535,7 @@ def _build_qc(
         "render_time_s": round(duration_ms / 1000.0, 2),
         "video_codec": out_sig.get("codec"),
         "video_encoder": record.video_encoder,
+        "normalization": details.get("normalization", "off"),
     }
     return QCReport(
         overall=overall,

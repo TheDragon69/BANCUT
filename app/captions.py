@@ -3,53 +3,50 @@
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
+from collections import defaultdict
 
-from .models import Cue, Project, Slot, Word
+from .models import Cue, Project, Word
 from .planner import effective_action
 from .textutil import tidy_caption
-from .transcripts import TimeIndex
+from .transcripts import TimeIndex, load_cues, load_words
 
 _EMPTY_RE = re.compile(r"^[\W_]*$", re.UNICODE)
 _SLOT_PADDING = 0.015
 
 
-def _inside_slot(word: Word, slot: Slot) -> bool:
-    mid = (word.start + word.end) / 2.0
-    return slot.start - _SLOT_PADDING <= mid <= slot.end + _SLOT_PADDING
-
-
 def caption_cues(project: Project, transcript: dict | None, variant: str) -> list[Cue]:
-    cues = [Cue(**c) for c in (transcript or {}).get("cues", [])]
-    words = [Word(**w) for w in (transcript or {}).get("words", [])]
-    slots = [s for s in project.slots if effective_action(s, variant) == "mute"]
+    cues = sorted(load_cues(transcript), key=lambda c: (c.start, c.end))
+    slots = sorted((s for s in project.slots if effective_action(s, variant) == "mute"), key=lambda s: s.start)
     slot_times = TimeIndex((s.start - _SLOT_PADDING, s.end + _SLOT_PADDING) for s in slots)
-    by_cue: dict[int, list[Word]] = {}
-    for w in words:
+
+    def muted(word: Word) -> bool:
+        # Among slots starting by the midpoint, the largest end covers nested mutes.
+        mid = (word.start + word.end) / 2
+        count = bisect_right(slot_times.starts, mid)
+        return count > 0 and slot_times.ends[count - 1] >= mid
+
+    by_cue: dict[int, list[Word]] = defaultdict(list)
+    for w in load_words(transcript):
         if w.cue_id is not None:
-            by_cue.setdefault(w.cue_id, []).append(w)
-    for wl in by_cue.values():
-        wl.sort(key=lambda w: (w.start, w.end))
+            by_cue[w.cue_id].append(w)
 
     out: list[Cue] = []
     for cue in cues:
-        cue_words = by_cue.get(cue.id, [])
-        if not cue_words:
-            # With no word-level timing, omit the whole affected cue.
-            if not any(s.start < cue.end and s.end > cue.start for s in slots[slot_times.candidates(cue.start, cue.end)]):
-                out.append(cue)
-            continue
-        parts = []
-        for word in cue_words:
-            mid = (word.start + word.end) / 2
-            if not any(_inside_slot(word, s) for s in slots[slot_times.candidates(mid, mid)]):
-                parts.append(word.word)
-        text = tidy_caption(" ".join(parts))
-        if not text or _EMPTY_RE.match(text):
-            continue
+        cue_words = by_cue.get(cue.id)
+        if cue_words:
+            cue_words.sort(key=lambda w: (w.start, w.end))
+            text = tidy_caption(" ".join(w.word for w in cue_words if not muted(w)))
+            if not text or _EMPTY_RE.match(text):
+                continue
+        else:
+            # Untimed cues use strict overlap, without the word midpoint padding.
+            nearby = slots[slot_times.candidates(cue.start, cue.end)]
+            if any(s.start < cue.end and s.end > cue.start for s in nearby):
+                continue
+            text = cue.text
         out.append(Cue(id=len(out), start=cue.start, end=cue.end, text=text, speaker=cue.speaker))
-
-    out.sort(key=lambda c: (c.start, c.end))
-    return [Cue(id=i, start=c.start, end=c.end, text=c.text, speaker=c.speaker) for i, c in enumerate(out)]
+    return out
 
 
 def profanity_in_captions(cues: list[Cue]) -> list[dict]:

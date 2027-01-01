@@ -118,7 +118,7 @@ def test_lazy_gpu_error_retries_only_current_window(auto_device, monkeypatch):
                                transcribe=lambda audio, **opts: (segments(audio), None))
 
     monkeypatch.setattr(asr, "_load_model", load)
-    monkeypatch.setattr(asr, "_audio_windows", lambda _: [
+    monkeypatch.setattr(asr, "_audio_windows", lambda path, checkpoint: [
         ("first", 0, 0, 1, 3), ("second", 1, 1, 2, 3), ("third", 2, 2, 3, 3),
     ])
     result = asr.transcribe("speech.wav")
@@ -130,3 +130,75 @@ def test_lazy_gpu_error_retries_only_current_window(auto_device, monkeypatch):
     monkeypatch.setattr(asr, "_model", None)
     with pytest.raises(RuntimeError, match="CUDA out of memory"):
         asr.transcribe("speech.wav")
+
+
+@pytest.mark.parametrize("fail_batch", [False, True])
+def test_long_cuda_decode_preserves_context_order_and_checkpoint(auto_device, monkeypatch, tmp_path, fail_batch):
+    """Emulate just the model boundary, including unequal prompts and a failed GPU batch."""
+    import numpy as np
+    import ctranslate2 as ct
+
+    calls = []
+
+    class Backend:
+        device = "cuda"
+
+        def generate(self, features, prompts, **opts):
+            ids = np.asarray(features).reshape(-1).tolist()
+            calls.append(ids)
+            if len(ids) > 1 and fail_batch:
+                raise RuntimeError("CUDA out of memory")
+            return [(i, prompt) for i, prompt in zip(ids, prompts, strict=True)]
+
+    class Model:
+        model = Backend()
+
+        def transcribe(self, audio, **opts):
+            assert opts == dict(language="en", word_timestamps=True, vad_filter=True, beam_size=5)
+            number = round(float(audio[0]) * 8)
+            enc = ct.StorageView.from_array(np.array([[[number]]], dtype=np.float32))
+
+            def segments():
+                for prompt in [[1, 2, 3], [number] * (4 + number % 2), [number] * 6]:
+                    result, context = self.model.generate(enc, [prompt], beam_size=5)[0]
+                    assert (result, context) == (number, prompt)
+                    if len(prompt) == 3:
+                        word = SimpleNamespace(word=str(number), start=1.0, end=2.0)
+                        yield SimpleNamespace(words=[word], end=2.5)
+
+            return segments(), SimpleNamespace(language="en")
+
+    monkeypatch.setattr(asr, "_model", Model())
+    monkeypatch.setenv("BANCUT_WHISPER_BATCH_SIZE", "3")
+    monkeypatch.setattr(asr, "_CHUNK_SECONDS", 3)
+    monkeypatch.setattr(asr, "_CONTEXT_SECONDS", 0)
+    import wave
+    path = tmp_path / "long.wav"
+    with wave.open(str(path), "wb") as w:
+        w.setparams((1, 2, 16000, 0, "NONE", ""))
+        for i in range(7):
+            w.writeframes(np.full(48000, i * 4096, dtype="<i2").tobytes())
+    folder = tmp_path / "checkpoint"
+    progress = []
+    out = asr.transcribe(str(path), "en", lambda d, i, n: progress.append(i), checkpoint=folder)
+    assert any(len(batch) > 1 for batch in calls)
+    assert [w["word"] for w in out["words"]] == list("0123456")
+    assert [w["start"] for w in out["words"]] == [1, 4, 7, 10, 13, 16, 19]
+    assert progress == sorted(progress)
+    assert progress[1] == pytest.approx(3.5)  # 2.5 of the first three windows decoded
+    assert progress[-1] == 7
+    calls.clear()
+    assert asr.transcribe(str(path), "en", checkpoint=folder) == out
+    assert not calls
+
+    def pause():
+        if calls:
+            raise asr.AnalysisStopped("pause")
+
+    with pytest.raises(asr.AnalysisStopped, match="pause"):
+        asr.transcribe(str(path), "en", check_stop=pause)
+    # A worker awaiting its next decode must not block shutdown or leak a result.
+    calls.clear()
+    monkeypatch.setenv("BANCUT_WHISPER_BATCH_SIZE", "1")
+    assert asr.transcribe(str(path), "en") == out
+    assert all(len(batch) == 1 for batch in calls)

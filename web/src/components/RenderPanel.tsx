@@ -23,9 +23,19 @@ const METRIC_LABELS: Record<string, TranslationKey> = {
   output_duration_s: 'metric.output_duration_s',
   edited_spans: 'metric.edited_spans',
   render_time_s: 'metric.render_time_s',
+  qc_time_s: 'metric.qc_time_s',
+  max_jump_time_s: 'metric.max_jump_time_s',
+  normalization: 'metric.normalization',
   video_codec: 'metric.video_codec',
   video_encoder: 'render.encoder',
 };
+
+function metricValue(t: TFunction, key: string, value: unknown) {
+  if (key === 'normalization' && (value === 'measured' || value === 'dynamic' || value === 'off')) {
+    return t(`metric.${value}`);
+  }
+  return typeof value === 'number' ? fmtNumber(value, 3) : String(value ?? '—');
+}
 
 function statusPill(t: TFunction, status: string) {
   return <span className={`pill status-${status}`}>{statusLabel(t, status)}</span>;
@@ -56,7 +66,7 @@ function QCView({ qc }: { qc: QCReport }) {
           {Object.entries(qc.metrics).map(([key, value]) => (
             <div key={key} className="metric">
               <span className="metric-label">{Object.hasOwn(METRIC_LABELS, key) ? t(METRIC_LABELS[key]) : key}</span>
-              <span className="metric-value">{typeof value === 'number' ? fmtNumber(value, 3) : String(value ?? '—')}</span>
+              <span className="metric-value">{metricValue(t, key, value)}</span>
             </div>
           ))}
         </div>

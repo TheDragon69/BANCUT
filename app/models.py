@@ -84,10 +84,14 @@ class Slot(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def migrate_actions(cls, data):
-        if isinstance(data, dict):
-            data = dict(data, clean_action="mute")
-            if data.get("action") in ("dub", "bleep", "substitute", "insert"):
-                data["action"] = "keep" if data.get("action") == "insert" and data.get("manual") else "mute"
+        if not isinstance(data, dict):
+            return data
+        action = data.get("action")
+        if action in ("dub", "bleep", "substitute", "insert"):
+            action = "keep" if action == "insert" and data.get("manual") else "mute"
+            return dict(data, action=action, clean_action="mute")
+        if data.get("clean_action", "mute") != "mute":
+            return dict(data, clean_action="mute")
         return data
 
     @property

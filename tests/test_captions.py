@@ -55,3 +55,18 @@ def test_cross_cue_mute_preserves_surrounding_words():
     project = make_project(slots=[make_slot("a", .9, 3.18)])
     cues = captions.caption_cues(project, _transcript(), "clean")
     assert [c.text for c in cues[:2]] == ["This is", "bitch, asshole!"]
+
+
+def test_nested_unsorted_mutes_and_untimed_cue_boundaries():
+    project = make_project(slots=[make_slot("nested", 2, 3), make_slot("outer", 1, 4)])
+    data = {"cues": [
+        {"id": 8, "start": 4, "end": 5, "text": "touching"},
+        {"id": 3, "start": 0, "end": 4.5, "text": "timed", "speaker": "A"},
+        {"id": 2, "start": 3.99, "end": 4.5, "text": "overlap"},
+    ], "words": [
+        {"word": str(i), "start": t, "end": t, "cue_id": 3}
+        for i, t in enumerate([4.016, 4.015, 3.5, 2, 1 - .015, .984])
+    ]}
+    cues = captions.caption_cues(project, data, "clean")
+    assert [(c.id, c.text, c.speaker) for c in cues] == [(0, "5 0", "A"), (1, "touching", None)]
+    assert data["cues"][1]["text"] == "timed"

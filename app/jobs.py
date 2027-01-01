@@ -161,6 +161,7 @@ class JobManager:
                 stage, baseline, stage_start = current_stage, p, now
             job.message = message
             end = {"Running QC": .99, "Extracting analysis audio": .29, "Creating 540p preview": .98,
+                   "Measuring mix loudness": .20,
                    "Verifying linked original": {"analyze": .08, "preview": .05, "render": .04}[job.type],
                    "Transcribing audio": .55, "Copying original streams for adult master": .65}.get(stage, .84)
             job.eta_seconds = (round(max(0, end - p) * (now - stage_start) / (p - baseline))

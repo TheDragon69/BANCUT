@@ -168,9 +168,12 @@ def _status(conn, pid, status):
                  "WHERE id=?", (status, now, status, now, pid))
 
 
-def set_status(pid, status):
+def set_status(pid, status, *, transcript_filename: str | None = None):
     with _lock, closing(_connect()) as conn, conn:
         _status(conn, pid, status)
+        if transcript_filename is not None:
+            conn.execute("UPDATE projects SET data=json_set(data,'$.transcript_filename',?) WHERE id=?",
+                         (transcript_filename, pid))
 
 
 def _render(conn, pid, record):
@@ -231,17 +234,19 @@ def catalog():
     return [(Project.model_validate_json(r["data"]), r) for r in rows]
 
 
+def _render_record(row: sqlite3.Row) -> RenderRecord:
+    record = RenderRecord.model_validate_json(row[0])
+    if row[1]:
+        record.qc = QCReport.model_validate_json(row[1])
+    return record
+
+
 def _history(conn, pid, offset, limit, full):
-    rows = conn.execute("SELECT data FROM renders WHERE project_id=? ORDER BY created DESC,rowid DESC LIMIT ? OFFSET ?",
+    select = ("SELECT r.data,q.data FROM renders r LEFT JOIN reports q USING(project_id,id)"
+              if full else "SELECT r.data,NULL FROM renders r")
+    rows = conn.execute(select + " WHERE r.project_id=? ORDER BY r.created DESC,r.rowid DESC LIMIT ? OFFSET ?",
                         (pid, limit, offset))
-    records = [RenderRecord.model_validate_json(row[0]) for row in rows]
-    if full:
-        for record in records:
-            if record.qc:
-                row = conn.execute("SELECT data FROM reports WHERE project_id=? AND id=?", (pid, record.id)).fetchone()
-                if row:
-                    record.qc = QCReport.model_validate_json(row[0])
-    return records
+    return [_render_record(row) for row in rows]
 
 
 def history(pid, offset=0, limit=20):
@@ -253,17 +258,19 @@ def get_render(pid, rid):
     with closing(_connect()) as conn:
         row = conn.execute("SELECT r.data,q.data FROM renders r LEFT JOIN reports q USING(project_id,id) "
                            "WHERE project_id=? AND id=?", (pid, rid)).fetchone()
-        if row:
-            record = RenderRecord.model_validate_json(row[0])
-            if row[1]:
-                record.qc = QCReport.model_validate_json(row[1])
-            return record
+        return _render_record(row) if row else None
 
 
 def get_project(project_id: str, *, history_limit=-1) -> Project | None:
+    snapshot = project_snapshot(project_id, history_limit=history_limit)
+    return snapshot[0] if snapshot else None
+
+
+def project_snapshot(project_id: str, *, history_limit: int) -> tuple[Project, str] | None:
+    """Read the saved plan hash and the decisions it describes in one transaction."""
     with closing(_connect()) as conn:
         conn.execute("BEGIN")
-        row = conn.execute("SELECT p.data,a.detections FROM projects p JOIN plans a ON a.project_id=p.id WHERE p.id=?",
+        row = conn.execute("SELECT p.data,p.plan_hash,a.detections FROM projects p JOIN plans a ON a.project_id=p.id WHERE p.id=?",
                            (project_id,)).fetchone()
         if not row:
             return None
@@ -274,11 +281,13 @@ def get_project(project_id: str, *, history_limit=-1) -> Project | None:
     project.detections = _detections.validate_json(row["detections"])
     project.slots = [Slot.model_validate_json(s[0]) for s in slots]
     project.renders = records
-    return project
+    return project, row["plan_hash"]
 
 
 def list_projects():
-    return [project for project, _ in catalog()]
+    with closing(_connect()) as conn:
+        rows = conn.execute("SELECT data FROM projects ORDER BY updated_at DESC").fetchall()
+    return [Project.model_validate_json(row[0]) for row in rows]
 
 
 def delete_render(pid, rid):
@@ -294,27 +303,16 @@ def update_render(project_id: str, render: RenderRecord, status=None) -> None:
 
 
 def delete_all_projects() -> None:
-    with _lock:
-        conn = _connect()
-        try:
-            conn.execute("DELETE FROM jobs")
-            conn.execute("DELETE FROM projects")
-            conn.commit()
-        finally:
-            conn.close()
+    with _lock, closing(_connect()) as conn, conn:
+        conn.execute("DELETE FROM jobs")
+        conn.execute("DELETE FROM projects")
 
 
 def delete_project(project_id: str) -> bool:
-    with _lock:
-        conn = _connect()
-        try:
-            conn.execute("DELETE FROM jobs WHERE project_id=?", (project_id,))
-            cur = conn.execute("DELETE FROM projects WHERE id=?", (project_id,))
-            conn.commit()
-            return cur.rowcount > 0
-        finally:
-            conn.close()
-
+    with _lock, closing(_connect()) as conn, conn:
+        conn.execute("DELETE FROM jobs WHERE project_id=?", (project_id,))
+        cur = conn.execute("DELETE FROM projects WHERE id=?", (project_id,))
+        return cur.rowcount > 0
 
 
 def pending():
@@ -325,37 +323,23 @@ def pending():
 
 def save_job(job: Job, intent=None, record=None) -> Job:
     job.updated_at = now_iso()
-    with _lock:
-        conn = _connect()
-        try:
-            conn.execute(
-                "INSERT INTO jobs(id, project_id, type, status, progress, message, result, error, created_at, updated_at, eta) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status, "
-                "progress=excluded.progress, message=excluded.message, result=excluded.result, "
-                "error=excluded.error, updated_at=excluded.updated_at, eta=excluded.eta",
-                (
-                    job.id,
-                    job.project_id,
-                    job.type,
-                    job.status,
-                    job.progress,
-                    job.message,
-                    json.dumps(job.result, ensure_ascii=False) if job.result is not None else None,
-                    job.error,
-                    job.created_at,
-                    job.updated_at, job.eta_seconds,
-                ),
-            )
-            if intent is not None:
-                conn.execute("INSERT INTO intents VALUES(?,?)", (job.id, json.dumps(intent)))
-                if record:
-                    _render(conn, job.project_id, record)
-                    _status(conn, job.project_id, "rendering")
-            elif job.status != "queued":
-                conn.execute("DELETE FROM intents WHERE id=?", (job.id,))
-            conn.commit()
-        finally:
-            conn.close()
+    result = json.dumps(job.result, ensure_ascii=False) if job.result is not None else None
+    with _lock, closing(_connect()) as conn, conn:
+        conn.execute(
+            "INSERT INTO jobs(id, project_id, type, status, progress, message, result, error, created_at, updated_at, eta) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status, "
+            "progress=excluded.progress, message=excluded.message, result=excluded.result, "
+            "error=excluded.error, updated_at=excluded.updated_at, eta=excluded.eta",
+            (job.id, job.project_id, job.type, job.status, job.progress, job.message, result,
+             job.error, job.created_at, job.updated_at, job.eta_seconds),
+        )
+        if intent is not None:
+            conn.execute("INSERT INTO intents VALUES(?,?)", (job.id, json.dumps(intent)))
+            if record:
+                _render(conn, job.project_id, record)
+                _status(conn, job.project_id, "rendering")
+        elif job.status != "queued":
+            conn.execute("DELETE FROM intents WHERE id=?", (job.id,))
     return job
 
 
@@ -375,30 +359,25 @@ def _job_from_row(row: sqlite3.Row) -> Job:
 
 
 def get_job(job_id: str) -> Job | None:
-    conn = _connect()
-    try:
-        row = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
-    finally:
-        conn.close()
-    if row:
-        job = _job_from_row(row)
-        if job.status == "queued":
-            with closing(_connect()) as conn:
-                job.queue_position = conn.execute("SELECT COUNT(*) FROM jobs WHERE status='queued' AND rowid <= "
-                                                  "(SELECT rowid FROM jobs WHERE id=?)", (job_id,)).fetchone()[0]
-        return job
-    return None
+    with closing(_connect()) as conn:
+        row = conn.execute(
+            "SELECT j.*, CASE WHEN j.status='queued' THEN "
+            "(SELECT COUNT(*) FROM jobs q WHERE q.status='queued' AND q.rowid<=j.rowid) END AS position "
+            "FROM jobs j WHERE j.id=?", (job_id,)
+        ).fetchone()
+    if not row:
+        return None
+    job = _job_from_row(row)
+    job.queue_position = row["position"]
+    return job
 
 
 def list_jobs(project_id: str | None = None, limit: int = 50) -> list[Job]:
-    conn = _connect()
-    try:
+    with closing(_connect()) as conn:
         if project_id:
             rows = conn.execute(
                 "SELECT * FROM jobs WHERE project_id=? ORDER BY created_at DESC LIMIT ?", (project_id, limit)
             ).fetchall()
         else:
             rows = conn.execute("SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
-    finally:
-        conn.close()
     return [_job_from_row(r) for r in rows]

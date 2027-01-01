@@ -8,7 +8,12 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Iterable
 from typing import Any
 
+from pydantic import TypeAdapter
+
 from .models import Cue, Word
+
+_WORDS = TypeAdapter(list[Word])
+_CUES = TypeAdapter(list[Cue])
 
 _TIME_RE = re.compile(
     r"(?P<h>\d{1,3}):(?P<m>\d{2}):(?P<s>\d{2})[.,](?P<ms>\d{1,3})\s*-->\s*"
@@ -39,8 +44,12 @@ class TimeIndex:
         return slice(bisect_left(self.ends, start), bisect_right(self.starts, end))
 
 
-def _ms(value: str) -> float:
-    return int(value.ljust(3, "0")[:3]) / 1000.0
+def _timestamp(match: re.Match[str], suffix: str) -> float:
+    hours = int(match["h" + suffix] or 0)
+    minutes = int(match["m" + suffix])
+    seconds = int(match["s" + suffix])
+    ms = int(match["ms" + suffix].ljust(3, "0"))
+    return ((hours * 3600 + minutes * 60 + seconds) * 1000 + ms) / 1000
 
 
 def _clean_text(text: str) -> str:
@@ -49,49 +58,37 @@ def _clean_text(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def parse_srt(text: str) -> list[Cue]:
+def _parse_timed_text(text: str, *, vtt: bool) -> list[Cue]:
+    timing = _VTT_TIME_RE if vtt else _TIME_RE
     text = text.replace("\r\n", "\n").replace("\r", "\n").lstrip("\ufeff")
     cues: list[Cue] = []
     for block in re.split(r"\n{2,}", text):
-        lines = [ln for ln in block.split("\n") if ln.strip()]
+        lines = [line for line in block.split("\n") if line.strip()]
         if not lines:
             continue
-        time_idx = next((i for i, ln in enumerate(lines) if _TIME_RE.search(ln)), None)
-        if time_idx is None:
-            continue
-        m = _TIME_RE.search(lines[time_idx])
-        assert m is not None
-        start = int(m.group("h")) * 3600 + int(m.group("m")) * 60 + int(m.group("s")) + _ms(m.group("ms"))
-        end = int(m.group("h2")) * 3600 + int(m.group("m2")) * 60 + int(m.group("s2")) + _ms(m.group("ms2"))
-        body = _clean_text(" ".join(lines[time_idx + 1 :]))
-        if body and end > start:
-            cues.append(Cue(id=len(cues), start=round(start, 3), end=round(end, 3), text=body))
+        if vtt:
+            header = lines[0].strip().upper()
+            if header.startswith(("NOTE", "STYLE", "REGION")):
+                continue
+            if header.startswith("WEBVTT"):
+                lines = lines[1:]
+        for i, line in enumerate(lines):
+            match = timing.search(line)
+            if match:
+                start, end = _timestamp(match, ""), _timestamp(match, "2")
+                body = _clean_text(" ".join(lines[i + 1:]))
+                if body and end > start:
+                    cues.append(Cue(id=len(cues), start=start, end=end, text=body))
+                break
     return cues
+
+
+def parse_srt(text: str) -> list[Cue]:
+    return _parse_timed_text(text, vtt=False)
 
 
 def parse_vtt(text: str) -> list[Cue]:
-    text = text.replace("\r\n", "\n").replace("\r", "\n").lstrip("\ufeff")
-    cues: list[Cue] = []
-    for block in re.split(r"\n{2,}", text):
-        lines = [ln for ln in block.split("\n") if ln.strip()]
-        if not lines:
-            continue
-        if lines[0].strip().upper().startswith(("WEBVTT", "NOTE", "STYLE", "REGION")):
-            if lines[0].strip().upper().startswith("WEBVTT") and len(lines) > 1:
-                lines = lines[1:]
-            else:
-                continue
-        time_idx = next((i for i, ln in enumerate(lines) if _VTT_TIME_RE.search(ln)), None)
-        if time_idx is None:
-            continue
-        m = _VTT_TIME_RE.search(lines[time_idx])
-        assert m is not None
-        start = int(m.group("h") or 0) * 3600 + int(m.group("m")) * 60 + int(m.group("s")) + _ms(m.group("ms"))
-        end = int(m.group("h2") or 0) * 3600 + int(m.group("m2")) * 60 + int(m.group("s2")) + _ms(m.group("ms2"))
-        body = _clean_text(" ".join(lines[time_idx + 1 :]))
-        if body and end > start:
-            cues.append(Cue(id=len(cues), start=round(start, 3), end=round(end, 3), text=body))
-    return cues
+    return _parse_timed_text(text, vtt=True)
 
 
 def estimate_words(cue: Cue) -> list[Word]:
@@ -255,15 +252,11 @@ def parse_subtitle_file(filename: str, data: bytes) -> list[Cue]:
 
 
 def load_words(transcript: dict | None) -> list[Word]:
-    if not transcript:
-        return []
-    return [Word(**w) for w in transcript.get("words", [])]
+    return _WORDS.validate_python(transcript.get("words", [])) if transcript else []
 
 
 def load_cues(transcript: dict | None) -> list[Cue]:
-    if not transcript:
-        return []
-    return [Cue(**c) for c in transcript.get("cues", [])]
+    return _CUES.validate_python(transcript.get("cues", [])) if transcript else []
 
 
 def _fmt_ts(seconds: float, sep: str) -> str:

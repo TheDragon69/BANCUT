@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+from bisect import bisect_left, bisect_right
+from functools import cached_property
 
 from . import cache
 from .models import Cue, Detection, Project, Slot, Word
 from .textutil import tidy_caption
-from .transcripts import TimeIndex
 
 
 def group_detections(detections: list[Detection], gap: float = 0.35) -> list[list[Detection]]:
@@ -33,20 +34,35 @@ def _slot_id(start: float, end: float) -> str:
     return "s" + hashlib.sha1(f"{start:.2f}-{end:.2f}".encode("utf-8")).hexdigest()[:8]
 
 
-def _context_for(group: list[Detection], words: list[Word], cues: dict[int, Cue]) -> str:
-    first, last = group[0], group[-1]
-    cue = cues.get(first.cue_id) if first.cue_id is not None else None
-    if cue and cue.text:
-        return cue.text
-    ordered = sorted(words, key=lambda w: (w.start, w.end))
-    if not ordered:
-        return " ".join(d.text for d in group)
-    idxs = [i for i, w in enumerate(ordered) if first.start - 0.02 <= (w.start + w.end) / 2.0 <= last.end + 0.02]
-    if not idxs:
-        return " ".join(d.text for d in group)
-    lo = max(0, idxs[0] - 3)
-    hi = min(len(ordered), idxs[-1] + 4)
-    return " ".join(w.word for w in ordered[lo:hi])
+class _WordIndex:
+    """Find words by midpoint, retaining input order for text and time order for context."""
+
+    def __init__(self, words: list[Word]):
+        self.words = words
+        self.by_midpoint = sorted(((w.start + w.end) / 2, i) for i, w in enumerate(words))
+
+    def indices(self, start: float, end: float) -> list[int]:
+        lo = bisect_left(self.by_midpoint, (start - .02, -1))
+        hi = bisect_right(self.by_midpoint, (end + .02, len(self.words)))
+        return [i for _, i in self.by_midpoint[lo:hi]]
+
+    @cached_property
+    def chronological(self) -> tuple[list[int], list[int]]:
+        # Only needed for detections without a usable subtitle cue.
+        order = sorted(range(len(self.words)), key=lambda i: (self.words[i].start, self.words[i].end))
+        rank = [0] * len(order)
+        for position, i in enumerate(order):
+            rank[i] = position
+        return order, rank
+
+    def context(self, group: list[Detection]) -> str:
+        indices = self.indices(group[0].start, group[-1].end)
+        if not indices:
+            return " ".join(d.text for d in group)
+        order, rank = self.chronological
+        positions = [rank[i] for i in indices]
+        neighbors = order[max(0, min(positions) - 3):max(positions) + 4]
+        return " ".join(self.words[i].word for i in neighbors)
 
 
 def plan_slots(
@@ -61,27 +77,29 @@ def plan_slots(
     manual = [s.model_copy(deep=True) for s in existing_slots if s.manual]
     slots: list[Slot] = []
     used_ids: set[str] = set()
-    word_times = TimeIndex((w.start, w.end) for w in words)
+    if not detections:
+        return sorted(manual, key=lambda s: (s.start, s.end))
+    word_index = _WordIndex(words)
     cue_by_id = {c.id: c for c in reversed(cues)}
     for group in group_detections(detections):
         start = round(min(d.start for d in group), 3)
         end = round(max(d.end for d in group), 3)
         if end <= start:
             end = round(start + 0.05, 3)
-        nearby = words[word_times.candidates(start - 0.02, end + 0.02)]
-        span = [w.word for w in nearby if start - .02 <= (w.start + w.end) / 2 <= end + .02]
+        span = [words[i].word for i in sorted(word_index.indices(start, end))]
         text = tidy_caption(" ".join(span or [d.text for d in group]))
         sid = _slot_id(start, end)
         while sid in used_ids:
             sid += "x"
         used_ids.add(sid)
         first = group[0]
+        cue = cue_by_id.get(first.cue_id)
         slot = Slot(
             id=sid,
             start=start,
             end=end,
             text=text,
-            context=_context_for(group, words, cue_by_id),
+            context=cue.text if cue and cue.text else word_index.context(group),
             language=first.language,
             severity=max(d.severity for d in group),
             confidence=round(min(d.confidence for d in group), 2),
@@ -96,8 +114,7 @@ def plan_slots(
             slot.approved = old.approved
             slot.notes = old.notes
         slots.append(slot)
-    for m in manual:
-        slots.append(m)
+    slots.extend(manual)
     slots.sort(key=lambda s: (s.start, s.end))
     return slots
 

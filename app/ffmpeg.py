@@ -27,7 +27,7 @@ def run(args: list[str], timeout: float | None = None, check: bool = True) -> su
             args,
             capture_output=True,
             timeout=timeout,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if hasattr(subprocess, "CREATE_NO_WINDOW") else 0,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except FileNotFoundError as exc:
         raise FFmpegError(f"Executable not found: {args[0]}") from exc
@@ -225,8 +225,12 @@ def analysis_waveform(path: Path, buckets: int = 480) -> list[float]:
     with open_pcm(path) as wav, tmp.open("wb") as stream:
         step = wav.getframerate() // 100
         while raw := wav.readframes(step * 4096):
-            samples = np.frombuffer(raw, dtype="<i2").astype(np.int32)
-            levels = np.maximum.reduceat(np.abs(samples), np.arange(0, samples.size, step))
+            samples = np.frombuffer(raw, dtype="<i2")
+            starts = np.arange(0, samples.size, step)
+            high = np.maximum.reduceat(samples, starts)
+            low = np.minimum.reduceat(samples, starts)
+            # Widen only the extrema before negating, since -32768 has no int16 opposite.
+            levels = np.maximum(high, -low.astype(np.int32))
             stream.write(levels.astype("<u2").tobytes())
     tmp.replace(detail)
     return waveform_range(detail, 0, detail.stat().st_size / 200, buckets)
@@ -235,13 +239,21 @@ def analysis_waveform(path: Path, buckets: int = 480) -> list[float]:
 def waveform_range(detail: Path, start: float, end: float, buckets: int) -> list[float]:
     """Max-pool just the visible interval. Missing tail audio stays silent."""
     edges = np.linspace(start * 100, end * 100, buckets + 1, dtype=np.int64)
+    first = int(edges[0])
+    edges -= first
+    # reduceat takes one sample for duplicate edges and runs the final bucket
+    # through the end of the array. Bound that last read even at extreme zoom.
+    count = max(int(edges[-1]), int(edges[-2]) + 1)
     with detail.open("rb") as stream:
-        stream.seek(int(edges[0]) * 2)
-        samples = np.frombuffer(stream.read(int(edges[-1] - edges[0] + 1) * 2), dtype="<u2")
-    edges -= edges[0]
-    peaks = [int(samples[a:max(a + 1, b)].max(initial=0)) for a, b in zip(edges, edges[1:])]
-    top = max(peaks) or 1
-    return [round(peak / top, 3) for peak in peaks]
+        available = stream.seek(0, 2) // 2 - first
+        if available <= 0:
+            return [0.0] * buckets
+        stream.seek(first * 2)
+        samples = np.frombuffer(stream.read(min(count, available) * 2), dtype="<u2")
+    valid = edges[:-1].searchsorted(samples.size)
+    peaks = np.maximum.reduceat(samples, edges[:valid]).tolist()
+    top = max(peaks, default=0) or 1
+    return [round(peak / top, 3) for peak in peaks] + [0.0] * (buckets - valid)
 
 
 def measure_loudness(path: str | Path, monitor=None) -> dict:
@@ -254,11 +266,17 @@ def measure_loudness(path: str | Path, monitor=None) -> dict:
          "-map", "[out]", "-f", "null", "-"],
         check=False, monitor=monitor,
     )
-    text = proc.stderr.decode("utf-8", errors="replace")
+    out = loudness_summary(proc.stderr)
+    if proc.returncode == 0:
+        out["clock_gap"] = b"Parsed_ashowinfo_" in proc.stderr
+    return out
+
+
+def loudness_summary(stderr: bytes) -> dict:
+    """Read the last EBU R128 summary from either the mix pass or decoded QC."""
+    text = stderr.decode("utf-8", errors="replace")
     summary = text[text.rfind("Summary:"):] if "Summary:" in text else text
     out: dict = {}
-    if proc.returncode == 0:
-        out["clock_gap"] = "Parsed_ashowinfo_" in text
     m = re.search(r"Integrated loudness:\s*I:\s*(-?[\d.]+)\s*LUFS", summary)
     if m:
         out["integrated_lufs"] = float(m.group(1))

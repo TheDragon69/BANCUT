@@ -55,13 +55,29 @@ def test_resume_completed_windows_without_duplicates(tmp_path, monkeypatch):
     folder = tmp_path / "checkpoint"
     with pytest.raises(RuntimeError, match="interrupted"):
         asr.transcribe(str(path), "en", checkpoint=folder)
-    result = asr.transcribe(str(path), "en", checkpoint=folder)
+
+    reads = []
+    read = wave.Wave_read.readframes
+
+    def track_read(reader, frames):
+        reads.append(reader.tell())
+        return read(reader, frames)
+
+    monkeypatch.setattr(wave.Wave_read, "readframes", track_read)
+    metrics = {}
+    result = asr.transcribe(str(path), "en", checkpoint=folder, metrics=metrics)
+    assert reads == [32000, 64000] and metrics["restored_windows"] == 1
     assert len(calls) == 4
     assert [w["start"] for w in result["words"]] == [.1, 2.1, 4.1]
+    reads.clear()
+    assert asr.transcribe(str(path), "en", checkpoint=folder, metrics=metrics) == result
+    assert not reads and metrics["restored_windows"] == 3 and metrics["attempts"] == 0
     (folder / "2.json").write_text("{", encoding="utf-8")
     repaired = asr.transcribe(str(path), "en", checkpoint=folder)
-    assert len(calls) == 5 and repaired == result
+    assert len(calls) == 5 and repaired == result and reads == [32000]
+    reads.clear()
     asr.transcribe(str(path), "ru", checkpoint=folder)
+    assert reads == [0, 32000, 64000]
     assert calls[-3:] == ["ru"] * 3
 
 
@@ -72,6 +88,20 @@ def test_waveform_detail_has_local_peaks(client, demo_video):
     peaks = client.get(route + "?start=2&end=3&buckets=100").json()
     assert len(peaks) == 100 and max(peaks) > .5
     assert client.get(route + "?start=4&end=1").status_code == 422
+
+
+def test_waveform_preserves_full_negative_scale_and_partial_last_peak(tmp_path):
+    path = tmp_path / "input.wav"
+    samples = np.zeros(160 * 4096 + 3, dtype="<i2")
+    samples[0], samples[160], samples[320], samples[-1] = -32768, 32767, -1024, -16384
+    with wave.open(str(path), "wb") as w:
+        w.setparams((1, 2, 16000, 0, "NONE", ""))
+        w.writeframes(samples.tobytes())
+    ffmpeg.analysis_waveform(path)
+    peaks = np.fromfile(path.with_suffix(".peaks.bin"), dtype="<u2")
+    assert len(peaks) == 4097
+    assert peaks[:3].tolist() == [32768, 32767, 1024]
+    assert not peaks[3:-1].any() and peaks[-1] == 16384
 
 
 @pytest.mark.parametrize("command", ["pause", "cancel"])

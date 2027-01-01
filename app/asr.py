@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import logging
 import shutil
-import json
 import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 
 import numpy as np
@@ -129,8 +132,32 @@ _CHUNK_SECONDS = 600
 _CONTEXT_SECONDS = 2
 
 
-def _audio_windows(wav_path: str):
-    """Read the analysis WAV with context on both sides of each owned interval."""
+@dataclass(frozen=True)
+class _RestoredWindow:
+    words: list[Word]
+    devices: list[str]
+    language: str | None
+    end: float
+
+
+def _restore_window(path: Path, end: float) -> _RestoredWindow | None:
+    try:
+        row = json.loads(path.read_bytes())
+        device = row["device"]
+        devices = row.get("devices", [device])
+        if not isinstance(row["words"], list) or not isinstance(devices, list) or not devices:
+            return None
+        if device not in ("cpu", "cuda") or any(d not in ("cpu", "cuda") for d in devices):
+            return None
+        words = [Word.model_validate(w) for w in row["words"]]
+        return _RestoredWindow(words, devices, row.get("language"), end)
+    except (FileNotFoundError, KeyError, ValueError, TypeError):
+        # A successful decode atomically replaces a missing or damaged window.
+        return None
+
+
+def _audio_windows(wav_path: str, checkpoint: Path | None = None):
+    """Restore completed windows before seeking and converting any PCM."""
     with open_pcm(wav_path) as wav:
         rate = wav.getframerate()
         if (rate, wav.getnchannels(), wav.getsampwidth()) != (16000, 1, 2):
@@ -138,19 +165,24 @@ def _audio_windows(wav_path: str):
         total = wav.getnframes()
         step = rate * _CHUNK_SECONDS
         context = rate * _CONTEXT_SECONDS
-        for start in range(0, total, step):
+        count = (total + step - 1) // step
+        for index, start in enumerate(range(0, total, step), 1):
+            if checkpoint:
+                restored = _restore_window(checkpoint / f"{index}.json", min(total, start + step) / rate)
+                if restored is not None:
+                    yield restored
+                    continue
             left = max(0, start - context)
             right = min(total, start + step + context)
             wav.setpos(left)
             pcm = wav.readframes(right - left)
-            samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32)
-            samples *= 1.0 / 32768.0
+            samples = np.multiply(np.frombuffer(pcm, dtype="<i2"), 1.0 / 32768.0, dtype=np.float32)
             del pcm
-            yield samples, left / rate, start / rate, (start + step) / rate, (total + step - 1) // step
+            yield samples, left / rate, start / rate, (start + step) / rate, count
 
 
 class AnalysisStopped(Exception):
-    """Stop only between complete ASR windows."""
+    """Stop at a processing boundary without publishing a partial window."""
 
 
 def atomic_json(path: Path, value: dict) -> None:
@@ -211,83 +243,130 @@ def _missing_tail(samples, segments, info, on_device, check_stop):
     return first_sample / 16000, extra, device
 
 
+def _decode_windows(windows, options, check_stop, report, metrics):
+    """Keep short clips, CPU jobs and fully restored runs on the serial path."""
+    from . import asr_batch
+
+    size = setting("WHISPER_BATCH_SIZE", "auto").strip().lower()
+    if size == "auto":
+        width = 6 if asr_model_name() in {"tiny", "base", "small"} else 1
+    elif size in {"1", "2", "3", "4", "5", "6", "7", "8"}:
+        width = int(size)
+    else:
+        raise ValueError("BANCUT_WHISPER_BATCH_SIZE must be auto or 1 to 8.")
+    remaining = enumerate(windows, 1)
+    for index, window in remaining:
+        if check_stop:
+            check_stop()
+        if not isinstance(window, _RestoredWindow) and width > 1:
+            total = window[-1]
+            if total > index and (size != "auto" or (total - index) * _CHUNK_SECONDS >= 600):
+                model = _get_model()
+                if model.model.device == "cuda" and hasattr(model.model, "generate"):
+                    width = min(width, total - index + 1)
+                    if metrics is not None:
+                        metrics["batch_size"] = width
+
+                    def advance(done):
+                        # The callback uses one-based window numbers. The next
+                        # stage reports completion of the final window.
+                        report("cuda", min(index + float(done), total), total)
+
+                    advance(0)
+                    items = chain([(index, window)], remaining)
+                    yield from asr_batch.decode(model, items, width, options, check_stop, advance)
+                    return
+                width = 1
+        yield index, window, None
+
+
 def transcribe(wav_path: str, language_hint: str = "auto", progress_cb=None, *,
                checkpoint: Path | None = None, check_stop=None, metrics=None) -> dict:
     """Transcribe a 16 kHz mono WAV with word timestamps. Raises RuntimeError when unavailable."""
     model_name = asr_model_name()
     language = None if language_hint in ("auto", "", None) else language_hint
     try:  # pragma: no cover - requires large model download
-        words: list[Word] = []
-        detected_language = language
+        completed: dict[int, _RestoredWindow] = {}
         devices = []
         started = time.monotonic()
-        decode = seconds = 0.0
+        seconds = 0.0
         attempts = fallbacks = restored_windows = tail_retries = 0
         if checkpoint:
             _prepare_checkpoint(checkpoint, Path(wav_path), language_hint)
-        for index, (samples, offset, start, end, total) in enumerate(_prefetch(_audio_windows(wav_path)), 1):
-            seconds = offset + len(samples) / 16000
-            if check_stop:
-                check_stop()
-            saved = checkpoint / f"{index}.json" if checkpoint else None
-            if saved and saved.exists():
-                try:
-                    row = json.loads(saved.read_bytes())
-                    restored = [Word.model_validate(w) for w in row["words"]]
-                    device = row["device"]
-                    if device not in ("cpu", "cuda"):
-                        raise ValueError("Invalid checkpoint device")
-                except (KeyError, ValueError, TypeError):
-                    saved.unlink()
-                else:
-                    for used in row.get("devices", [device]):
-                        if used not in devices:
-                            devices.append(used)
+        options = dict(word_timestamps=True, vad_filter=True, language=language, beam_size=5)
+        last_progress = None
+
+        def progress(device, index, total):
+            nonlocal last_progress
+            if last_progress:
+                index = max(index, last_progress[1])
+            if progress_cb and last_progress != (device, index):
+                progress_cb(device, index, total)
+                last_progress = (device, index)
+
+        windows = _prefetch(_audio_windows(wav_path, checkpoint))
+        decoded = _decode_windows(windows, options, check_stop, progress, metrics)
+        before = time.monotonic()
+        with closing(windows), closing(decoded):
+            for index, window, result in decoded:
+                if check_stop:
+                    check_stop()
+                if isinstance(window, _RestoredWindow):
                     restored_windows += 1
-                    words.extend(restored)
-                    detected_language = detected_language or row.get("language")
+                    seconds = max(seconds, window.end)
+                    completed[index] = window
                     continue
 
-            previous_device = None
+                samples, offset, start, end, total = window
+                seconds = max(seconds, offset + len(samples) / 16000)
+                previous_device = None
 
-            def report(device):
-                nonlocal previous_device, fallbacks, attempts
-                attempts += 1
-                fallbacks += int(previous_device == "cuda" and device == "cpu")
-                previous_device = device
-                if progress_cb:
-                    progress_cb(device, index, total)
+                def report(device):
+                    nonlocal previous_device, fallbacks, attempts
+                    attempts += 1
+                    fallbacks += int(previous_device == "cuda" and device == "cpu")
+                    previous_device = device
+                    progress(device, len(completed) + 1, total)
 
-            before = time.monotonic()
-            segments, info, device = _recognize(
-                samples, on_device=report, word_timestamps=True, vad_filter=True, language=language, beam_size=5,
-            )
-            parts = [(0.0, segments, device)]
-            if language is None:
-                tail = _missing_tail(samples, segments, info, report, check_stop)
-                if tail:
-                    parts.append(tail)
-                    tail_retries += 1
-            decode += time.monotonic() - before
-            first_word = len(words)
-            for shift, rows, used_device in parts:
-                if used_device not in devices:
-                    devices.append(used_device)
-                for seg in rows:
-                    for w in (seg.words or []):
-                        word = (w.word or "").strip()
-                        first, last = offset + shift + w.start, offset + shift + w.end
-                        # Each word belongs to the window containing its midpoint.
-                        if word and start <= (first + last) / 2 < end:
-                            detected_language = detected_language or getattr(info, "language", None)
-                            words.append(Word(word=word, start=round(first, 3), end=round(last, 3),
-                                              speaker=getattr(seg, "speaker", None)))
-            if saved:
-                atomic_json(saved, {"words": [w.model_dump() for w in words[first_word:]],
-                                    "device": device, "devices": [part[2] for part in parts],
-                                    "language": detected_language})
-            if check_stop:
-                check_stop()
+                if result is not None:
+                    report(result[2])
+                segments, info, device = result or _recognize(samples, on_device=report, **options)
+                parts = [(0.0, segments, device)]
+                if language is None:
+                    tail = _missing_tail(samples, segments, info, report, check_stop)
+                    if tail:
+                        parts.append(tail)
+                        tail_retries += 1
+                words = []
+                for shift, rows, _ in parts:
+                    for seg in rows:
+                        for w in (seg.words or []):
+                            word = (w.word or "").strip()
+                            first, last = offset + shift + w.start, offset + shift + w.end
+                            # Each word belongs to the window containing its midpoint.
+                            if word and start <= (first + last) / 2 < end:
+                                words.append(Word(word=word, start=round(first, 3), end=round(last, 3),
+                                                  speaker=getattr(seg, "speaker", None)))
+                used = [part[2] for part in parts]
+                detected = getattr(info, "language", None) if words else None
+                completed[index] = _RestoredWindow(words, used, detected, end)
+                if checkpoint:
+                    atomic_json(checkpoint / f"{index}.json", {
+                        "words": [w.model_dump() for w in words],
+                        "device": device, "devices": used, "language": detected,
+                    })
+                if check_stop:
+                    check_stop()
+        decode = time.monotonic() - before
+        words = []
+        detected_language = language
+        for index in sorted(completed):
+            section = completed[index]
+            words.extend(section.words)
+            detected_language = detected_language or section.language
+            for used in section.devices:
+                if used not in devices:
+                    devices.append(used)
         if metrics is not None:
             metrics.update(beam=5, attempts=attempts, gpu_retries=fallbacks, recovered_tails=tail_retries,
                            restored_windows=restored_windows,

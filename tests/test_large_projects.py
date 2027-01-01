@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from app import asr, cache, config, db, destination, ffmpeg, jobs, main, previews, render, storage, transfers
+from app import asr, cache, config, db, destination, ffmpeg, jobs, main, planner, previews, render, storage, transfers
 from app.models import QCReport, RenderRecord
 from app.pcm import open_pcm
 from helpers import make_project, make_slot, upload_project, wait_job
@@ -57,9 +57,38 @@ def test_legacy_migration_and_small_queries(tmp_path, monkeypatch, client):
     assert client.get("/api/projects").json()[0]["slots"] == 2
     assert not any("decisions" in s or "reports" in s or "plans" in s for s in trace)
     trace.clear()
+    full = db.get_project(project.id)
+    assert len(full.renders) == 25 and all(r.qc.spans == [{"id": 1}] for r in full.renders)
+    assert sum("reports" in s for s in trace) == 1
+    trace.clear()
     client.patch(base + "/slots/one", json={"notes": "new"}).raise_for_status()
     assert not any("INTO plans" in s or "INTO renders" in s or "INTO reports" in s or
                    ("INTO decisions" in s and "'two'" in s) for s in trace)
+
+
+def test_project_reads_reuse_saved_revision(client, demo_video, monkeypatch):
+    pid, _ = upload_project(client, demo_video)
+    base = "/api/projects/" + pid
+    expected = planner.compute_plan_hash(db.get_project(pid))
+    with monkeypatch.context() as patch:
+        patch.setattr(planner, "compute_plan_hash", lambda *_: pytest.fail("unnecessary plan hash"))
+        full = client.get(base).json()
+        compact = client.get(base + "?compact=true").json()
+    assert full["plan_hash"] == compact["plan_hash"] == expected
+    assert compact["detections"] == [{k: d[k] for k in ("id", "start", "end")} for d in full["detections"]]
+    client.patch(base + "/slots/" + full["slots"][0]["id"], json={"action": "mute"}).raise_for_status()
+    updated = client.get(base + "?compact=true").json()["plan_hash"]
+    assert updated != expected and updated == planner.compute_plan_hash(db.get_project(pid))
+
+
+def test_replacement_size_limit_preserves_current_transcript(client, demo_video, monkeypatch):
+    pid, _ = upload_project(client, demo_video)
+    url = f"/api/projects/{pid}/transcript"
+    previous = client.get(url).content
+    monkeypatch.setattr(main, "_REPLACEMENT_LIMIT", 15)
+    response = client.post(url, files={"file": ("other.srt", b"x" * 16)})
+    assert response.status_code == 413
+    assert client.get(url).content == previous and db.header(pid).status == "review"
 
 
 def test_paged_cues_full_download_and_invalidation(client, demo_video):
@@ -69,6 +98,11 @@ def test_paged_cues_full_download_and_invalidation(client, demo_video):
     assert len(first["cues"]) == 1 and first["total"] == 3 and "words" not in first
     assert client.get(base + "/cues?at=3").json()["offset"] == 1
     assert client.get(base + "/cues?search=ХУЙНЯ").json()["total"] == 1
+    hits = previews.cues.cache_info().hits
+    assert client.get(base + "/cues?search=хуйня&offset=1").json()["cues"] == []
+    assert previews.cues.cache_info().hits == hits + 1
+    assert client.get(base + "/cues?search=you&at=3").json()["cues"][0]["id"] == 1
+    assert client.get(base + "/cues?search=fucking&variant=edited").json()["total"] == 1
     url = base + "/captions?variant=edited&format=vtt"
     text = client.get(url).json()
     assert "srt" not in text and "fucking" in text["vtt"]
@@ -77,9 +111,25 @@ def test_paged_cues_full_download_and_invalidation(client, demo_video):
     slot = client.get(base).json()["slots"][0]
     client.patch(base + "/slots/" + slot["id"], json={"action": "mute"}).raise_for_status()
     assert "fucking" not in client.get(url).json()["vtt"]
+    assert client.get(base + "/cues?search=fucking&variant=edited").json()["total"] == 0
     changed = client.post(base + "/transcript", files={"file": ("new.srt", b"1\n00:00:00,000 --> 00:00:01,000\nHello")})
     wait_job(client, changed.json()["job"]["id"])
     assert "Hello" in client.get(url).json()["vtt"]
+    assert client.get(base + "/cues?search=you&at=3").json()["total"] == 0
+
+
+@pytest.mark.parametrize("start,end,buckets", [
+    (0, .05, 2), (0, .05, 11), (.011, .019, 7), (.01, .04, 1),
+    (0, .2, 4), (.03, .081, 15), (.1, 2, 4), (0, .04, 4),
+])
+def test_waveform_pooling_matches_slice_maxima(tmp_path, start, end, buckets):
+    detail = tmp_path / "test.peaks.bin"
+    levels = [1, 12, 3, 5, 32768]
+    np.array(levels, dtype="<u2").tofile(detail)
+    edges = np.linspace(start * 100, end * 100, buckets + 1, dtype=np.int64)
+    peaks = [max(levels[a:max(a + 1, b)], default=0) for a, b in zip(edges, edges[1:])]
+    expected = [round(p / (max(peaks) or 1), 3) for p in peaks]
+    assert ffmpeg.waveform_range(detail, start, end, buckets) == expected
 
 
 def test_thumbnail_proxy_and_stemless_cleanup(client, demo_video, monkeypatch):
@@ -392,7 +442,7 @@ def test_retry_only_uncovered_cross_language_audio(monkeypatch, confidence, hint
             word = SimpleNamespace(word="hello", start=1.2, end=2.3)
         return [SimpleNamespace(words=[word])], info, "cpu"
 
-    monkeypatch.setattr(asr, "_audio_windows", lambda _: [(np.zeros(160000), 0, 0, 10, 1)])
+    monkeypatch.setattr(asr, "_audio_windows", lambda path, checkpoint: [(np.zeros(160000), 0, 0, 10, 1)])
     monkeypatch.setattr(asr, "_recognize", recognize)
     metrics = {}
     out = asr.transcribe("speech.wav", hint, metrics=metrics)

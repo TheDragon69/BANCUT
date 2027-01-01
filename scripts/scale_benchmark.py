@@ -1,10 +1,12 @@
-"""Repeatable local SQLite timings and 120-second FFmpeg component costs."""
+"""Repeatable local timings for SQLite, transcript review and FFmpeg."""
 import argparse
+import json
 import os
 import statistics
 import sys
 import tempfile
 import time
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -67,6 +69,56 @@ def database(root, runs):
     db._lock = lock
 
 
+def timeline(root, runs):
+    """Measure review operations independently of media decoding and model inference."""
+    from app import captions, db, ffmpeg, planner, previews, profanity, transcripts
+    from app.models import Cue, Project
+
+    cues = []
+    for i in range(7200):
+        text = "the next part is here" if i % 2 else "вот и наша новая глава"
+        if i % 12 == 0:
+            text = "the next damn part starts"
+        cues.append(Cue(id=i, start=i * 3, end=i * 3 + 2.8, text=text))
+    transcript = transcripts.finalize(cues, [], "srt")
+    words = transcripts.load_words(transcript)
+    hits = profanity.detect_words(words)
+    project = Project(id="timeline", title="Six hours", source_filename="clip.mp4",
+                      source_path="source.mp4", created_at="", updated_at="", detections=hits,
+                      slots=planner.plan_slots(hits, words, cues))
+    db.init_db()
+    db.save_project(project)
+    folder = root / "projects" / project.id
+    folder.mkdir()
+    (folder / "transcript.json").write_text(json.dumps(transcript, ensure_ascii=False), encoding="utf-8")
+    key = previews.revision(project.id, "transcript")
+    peaks = root / "test.peaks.bin"
+    rng = np.random.default_rng(42)
+    rng.integers(0, 32769, 2160000, dtype="<u2").tofile(peaks)
+    audio = root / "analysis.wav"
+    with wave.open(str(audio), "wb") as stream:
+        stream.setparams((1, 2, 16000, 0, "NONE", ""))
+        for _ in range(10):
+            stream.writeframes(rng.integers(-32768, 32768, 16000 * 60, dtype="<i2").tobytes())
+    print(len(words), "words,", len(hits), "detections,", len(cues), "cues")
+    previews.page(key, 0, 60, None, "ГЛАВА")
+    for label, fn in (
+        ("detect", lambda: profanity.detect_words(words)),
+        ("plan", lambda: planner.plan_slots(hits, words, cues)),
+        ("plan without cues (120 hits)", lambda: planner.plan_slots(hits[:120], words, [])),
+        ("clean captions", lambda: captions.caption_cues(project, transcript, "clean")),
+        ("20 more search pages", lambda: [previews.page(key, i * 60, 60, None, "ГЛАВА") for i in range(1, 21)]),
+        ("build waveform (10 min)", lambda: ffmpeg.analysis_waveform(audio)),
+        ("waveform (4096 buckets)", lambda: ffmpeg.waveform_range(peaks, 0, 21600, 4096)),
+    ):
+        times = []
+        for _ in range(runs):
+            start = time.perf_counter()
+            fn()
+            times.append((time.perf_counter() - start) * 1000)
+        print(label, "median ms", round(statistics.median(times), 3), flush=True)
+
+
 def audio(root, runs):
     from app import ffmpeg, render
     from app.models import Project, Slot
@@ -105,12 +157,16 @@ def audio(root, runs):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--audio", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--audio", action="store_true")
+    mode.add_argument("--timeline", action="store_true")
     parser.add_argument("--runs", type=int)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="bancut-scale-") as directory:
         os.environ["BANCUT_DATA_DIR"] = directory
-        if args.audio:
+        if args.timeline:
+            timeline(Path(directory), args.runs or 5)
+        elif args.audio:
             audio(Path(directory), args.runs or 3)
         else:
             database(Path(directory), args.runs or 30)

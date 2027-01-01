@@ -23,7 +23,12 @@ def revision(pid, variant):
 
 
 @lru_cache(maxsize=6)
-def cues(key):
+def cues(key, term=""):
+    # Pages for the same query share matching rows and the same eviction budget
+    # as unfiltered revisions. Keep offsets and time jumps out of the cache key.
+    if term:
+        rows, meta = cues(key)
+        return [cue for cue in rows if term in cue.text.casefold()], meta
     pid, version, _, variant = key
     path = config.PROJECTS_DIR / pid / "transcript.json"
     transcript = json.loads(path.read_bytes()) if version else {}
@@ -45,10 +50,7 @@ def formatted(key, fmt):
 
 
 def page(key, offset, limit, at, search):
-    rows, meta = cues(key)
-    if search:
-        term = search.casefold()
-        rows = [cue for cue in rows if term in cue.text.casefold()]
+    rows, meta = cues(key, search.casefold()) if search else cues(key)
     if at is not None:
         offset = max(0, bisect_right(rows, at, key=lambda cue: cue.start) - 1)
         if offset + 1 < len(rows) and rows[offset].end <= at:

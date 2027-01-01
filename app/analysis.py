@@ -140,7 +140,7 @@ def _load_or_create_transcript(
 
     cache.track(transcript_path.parent, cached)
 
-    def report_window(_device: str, index: int, total: int) -> None:
+    def report_window(_device: str, index: float, total: int) -> None:
         progress(0.30 + 0.25 * (index - 1) / total, "Transcribing audio")
 
     with _wait_for_cache(key, check_stop):

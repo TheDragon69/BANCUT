@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from app import planner, profanity, transcripts
-from app.models import Cue
+from app.models import Cue, Word
 from helpers import approve, make_detection, make_project, make_slot
 
 
@@ -72,6 +72,32 @@ def test_plan_slots_preserves_user_decisions_and_manual_slots():
     assert replanned[-1].id == "m1" and replanned[-1].manual is True
     # Slot ids stay stable for unchanged spans.
     assert {s.id for s in first} <= {s.id for s in replanned}
+
+
+def test_missing_cue_context_preserves_time_order_without_rescanning_words():
+    class CountedWords(list):
+        scans = 0
+
+        def __iter__(self):
+            self.scans += 1
+            return super().__iter__()
+
+    words = CountedWords(Word(word=str(i), start=i, end=i + .2) for i in reversed(range(100)))
+    hits = [make_detection(str(i), i, i + .2, id_=str(i), cue_id=None) for i in range(0, 100, 5)]
+    slots = planner.plan_slots(hits, words, [])
+    assert slots[0].context == "0 1 2 3"
+    assert slots[1].context == "2 3 4 5 6 7 8"
+    assert words.scans <= 3
+
+
+def test_context_uses_chronological_neighbors_but_span_keeps_input_order():
+    words = [Word(word="later", start=2, end=2.2), Word(word="earlier", start=1.8, end=2),
+             Word(word="outer", start=0, end=4), Word(word="outside", start=7, end=8)]
+    hits = [make_detection("one", 1.8, 2.2, cue_id=42), make_detection("empty", 5, 6, id_="b")]
+    first, second = planner.plan_slots(hits, words, [])
+    assert first.context == "outer earlier later outside"
+    assert first.text == "later earlier outer"
+    assert second.context == second.text == "empty"
 
 
 def test_plan_hash_tracks_plan_fields_only():

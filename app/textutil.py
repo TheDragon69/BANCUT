@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import re
 
+_EDGE_PUNCT = re.compile(r"^[^\w]+|[^\w]+$")
+_PUNCT_SPACE = re.compile(r" (?=[,.!?;:…)\]])|(?<=[(\[]) ")
+
 
 def strip_punct(token: str) -> str:
-    return re.sub(r"^[^\w]+|[^\w]+$", "", token, flags=re.UNICODE).strip("_")
+    return _EDGE_PUNCT.sub("", token or "").strip("_")
 
 
 def tidy_caption(text: str) -> str:
-    text = re.sub(r"\s+", " ", text).strip()
-    text = re.sub(r"\s+([,.!?;:…])", r"\1", text)
-    text = re.sub(r"([(\[])\s+", r"\1", text)
-    text = re.sub(r"\s+([)\]])", r"\1", text)
-    return text.strip()
+    return _PUNCT_SPACE.sub("", " ".join(text.split()))

@@ -194,6 +194,59 @@ def test_render_project_not_found_errors():
         render.render_project("p_norec", "r_missing", "edited", "draft", None)
 
 
+def test_long_export_normalizes_the_muted_audio_and_preserves_sync(tmp_path):
+    import numpy as np
+
+    # An unusually loud first ten seconds will skew loudness if the meter
+    # measures the source instead of the muted mix.
+    src = tmp_path / "levels.mp4"
+    render.ffmpeg.ffmpeg([
+        "-f", "lavfi", "-i", "color=s=160x90:r=2:d=65",
+        "-f", "lavfi", "-i", "aevalsrc='if(lt(t,10),0.7,0.07)*sin(2*PI*440*t)':s=48000:d=65",
+        "-c:v", "libx264", "-c:a", "aac", str(src),
+    ])
+    project = make_project(duration=65, source_path=str(src), slots=[make_slot("one", 0, 10.1)])
+    rec = RenderRecord(id="r", variant="clean", quality="final", container="mp4",
+                       created_at=db.now_iso(), keep_stems=False)
+    progress, stages = [], {}
+
+    def report(position, stage):
+        progress.append(position)
+        stages.setdefault(stage, position)
+
+    details = render._render_edited(project, "clean", "final", "mp4", tmp_path,
+                                    report, rec)
+    assert details["normalization"] == "measured"
+    assert progress == sorted(progress)
+    assert list(stages.values()) == [.08, .20]  # separate metering and encoding estimates
+    loud = render.ffmpeg.measure_loudness(details["video_out"])
+    assert loud["integrated_lufs"] == pytest.approx(-15, abs=.5)
+    assert loud["true_peak_dbtp"] <= -1 and not loud["clock_gap"]
+    audio, rate = render.ffmpeg.read_wav_mono(details["mix_out"])
+    assert len(audio) / rate == pytest.approx(65, abs=.03)
+    assert np.max(np.abs(audio[rate:9 * rate])) < .001
+    assert np.argmax(abs(audio[rate:]) > .1) / rate + 1 == pytest.approx(10.1, abs=.04)
+
+
+@pytest.mark.parametrize("levels", [{}, {"integrated_lufs": -70, "lra": 0},
+                                     {"integrated_lufs": -20, "lra": 14}])
+def test_inconclusive_or_wide_levels_require_dynamic_normalization(levels):
+    assert render._measured_filter(make_project(), levels) is None
+
+
+def test_measured_mix_leaves_room_for_aac_transients():
+    import numpy as np
+
+    # A loud burst in a quieter mix can overshoot by more than 3 dB after AAC.
+    chain = render._measured_filter(make_project(), {"integrated_lufs": -21.4, "lra": 10.4})
+    proc = render.ffmpeg.ffmpeg([
+        "-f", "lavfi", "-i", "aevalsrc='if(between(t,0.2,0.6),sin(2*PI*1000*t),0)':s=48000:d=1",
+        "-af", chain, "-f", "f32le", "-",
+    ])
+    peak = np.max(np.abs(np.frombuffer(proc.stdout, dtype="<f4")))
+    assert 20 * np.log10(peak) == pytest.approx(-5, abs=.05)
+
+
 def test_render_project_failure_marks_record_failed_and_resets_project_status():
     project = make_project(
         project_id="p_fail",
