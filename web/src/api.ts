@@ -92,7 +92,6 @@ export const api = {
     return request<{project: Project; job: Job} | undefined>('/api/projects/link?' + params, {method: 'POST'});
   },
   relink: (id: string) => request<Project | undefined>(`/api/projects/${id}/relink?ui_language=${currentLang()}`, {method: 'POST'}),
-  preview: (id: string) => request<{job: Job}>(`/api/projects/${id}/preview`, {method: 'POST'}),
   history: (id: string, offset: number) => request<RenderRecord[]>(`/api/projects/${id}/renders?offset=${offset}`),
   removeRender: (id: string, rid: string) => request<void>(`/api/projects/${id}/renders/${rid}`, {method: 'DELETE'}),
   patchProject: (id: string, patch: Record<string, unknown>) => request<Project>(`/api/projects/${id}`, json('PATCH', patch)),

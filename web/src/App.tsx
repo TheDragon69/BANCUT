@@ -379,10 +379,9 @@ function ProjectView({
             <section className="card player-card">
               <div className="card-head compact">
                 <h2>{t('project.playerTitle')}</h2>
-                {project.source_url && (project.preview_ready ?
-                  <button className="btn small" onClick={() => setProxy(!proxy)}>{t(proxy ? 'player.original' : 'player.proxy')}</button> :
-                  <button className="btn small" disabled={busy} onClick={() => void api.preview(projectId)
-                    .then(({job}) => setJob(job)).catch(e => notify('error', errorLines(e)))}>{t('player.make')}</button>)}
+                {project.source_url && project.preview_ready && (
+                  <button className="btn small" onClick={() => setProxy(!proxy)}>{t(proxy ? 'player.original' : 'player.proxy')}</button>
+                )}
               </div>
               {project.source_url ? <PlayerPanel
                 active={tab === 'review'} proxy={proxy && project.preview_ready} seekRequest={seekRequest}

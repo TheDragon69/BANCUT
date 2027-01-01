@@ -54,6 +54,9 @@ def _enable_drops(window, url, drop_dir):
 
 
 def show(url, profile, drop_dir):
+    # A persistent WebView profile can reuse an old index from the same local port.
+    # Refresh the entry page while keeping the content-hashed assets cacheable.
+    url = f"{url}?launch={uuid.uuid4().hex}"
     windows = sys.platform == "win32"
     webview.settings["ALLOW_DOWNLOADS"] = True
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False

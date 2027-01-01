@@ -1,8 +1,8 @@
 # BANCUT project handbook
 
-[English guide](README.md) · [Руководство на русском](README.ru.md) · [Release v0.5.1](https://github.com/TheDragon69/BANCUT/releases/tag/v0.5.1)
+[English guide](README.md) · [Руководство на русском](README.ru.md) · [Release v0.5.2](https://github.com/TheDragon69/BANCUT/releases/tag/v0.5.2)
 
-**Reviewed 2026-12-31** for BANCUT 0.5.1. This is the single record of product decisions, implementation status, engineering reference, measurements, roadmap and change history.
+**Reviewed 2027-01-01** for BANCUT 0.5.2. This is the single record of product decisions, implementation status, engineering reference, measurements, roadmap and change history.
 
 [Current scope](#current-scope) · [Publishing](#publishing-a-github-release) · [Pipeline](#pipeline) · [Render contract](#render-contract) · [Configuration](#configuration) · [API](#api-overview) · [Source map](#project-layout) · [Verification](#verification) · [Roadmap](#roadmap) · [History](#change-history)
 
@@ -11,6 +11,8 @@
 BANCUT is a local video editor. Version 0.3.0 opens a desktop window. Published v0.2.1 packages still open a browser. It identifies Russian and English profanity in a video, edits the soundtrack at detected times and produces a video plus separate captions and quality reports. The studio offers one final clean export. The API also supports existing editing and original-audio workflows.
 
 **Version 0.5.0** adds resumable imports, linked originals, optional 540p previews, searchable cues, a persistent queue, RF64 audio, faster mutes and mixed-language recovery. Back up the entire data directory before the [automatic library migration](#jobs-and-storage). The [six-hour audit](https://github.com/TheDragon69/BANCUT/blob/v0.4.0/FIX.md) records the original criteria.
+
+**Version 0.5.2.** The Timeline no longer offers preview creation. Existing previews remain available. A fresh entry URL prevents stale controls on restart. No migration from v0.5.1.
 
 **Version 0.5.1.** The video picker filters supported formats and imports open the original in place. Analysis and transcription show the stage, estimated remaining time when available and percentage. Clean export keeps the video stream and omits separate WAV downloads. Only the format is selectable. The table below describes the v0.5.0 baseline. The [studio workflow](#studio-workflow) describes current source.
 
@@ -179,7 +181,7 @@ Fix text in place with `gh release edit "$tag" --repo "$repo" --title "$title" -
 ### Studio workflow
 
 - **Import video** and **Relink original** filter the native picker to the extensions in `ALLOWED_VIDEO_EXT`. The desktop drop zone rejects unsupported filenames before requesting a path. The service validates the extension and uses ffprobe to require video and audio before creating a project. The project takes its title from the filename and starts analysis with automatic language detection. Change either setting in the project after analysis. Re-run analysis to apply a new language. If the source goes missing, refresh and choose **Relink original**.
-- Search recent projects by title. Library cards lazily load cached JPEGs. The player starts on the source. Create an optional H.264/AAC preview up to 960 × 540 with half-second keyframes and the source time base. Switch playback sources without changing the export input. A waveform drag moves the visible cursor and makes one accurate seek on release. Marker navigation uses binary search.
+- Search recent projects by title. Library cards lazily load cached JPEGs. The player starts on the source. In v0.5.2, `scripts/window.py` opens a unique entry URL on each launch so a cached index cannot select an outdated bundle. The player only offers a switch when a preview exists. The API can still create an H.264/AAC preview up to 960 × 540 with half-second keyframes and the source time base. Export always uses the source. A waveform drag moves the visible cursor and makes one accurate seek on release. Marker navigation uses binary search.
 - Transcript and caption panels request windows of up to 60 cues without words. Search spans the selected variant. Keyboard arrows, Page Up/Down, Home, End and a time field navigate the list. Enter or double-click jumps to the cue. Full copy/download requests one format. Server caches use file identity, plan hash, variant and format. The full transcript and dual-format routes remain available to API clients.
 - Drag the waveform, use arrow keys for 250 ms steps or navigate detections. Click grouped markers to zoom into dense regions. Wheel or ± zooms, Shift + wheel or the lower slider pans, **Fit all** resets the view and **Follow playhead** tracks playback. The canvas uses a 480-peak overview and max-pooled slices of 10 ms peaks. Older projects show the overview until reanalysis.
 - **Clean export** uses gradual mute, the original video stream and a temporary mix. Select **Auto**, **MP4**, **MOV** or **WebM**, resolve blockers and choose **Export clean video…** to open Save As. Review export history and listen to the result. Earlier exports retain their available audio downloads.
@@ -331,7 +333,7 @@ scripts/           launch.py, window.py, start-windows.ps1, build-windows.ps1, d
 tests/             pytest suite with isolated temp state
 web/               React + TypeScript + Vite review UI (source in web/src, build in web/dist)
 data/              Runtime state created on first use and ignored by Git
-BANCUT.exe         Windows desktop launcher (v0.3.0)
+BANCUT.exe         Windows desktop launcher (rebuild after every program change)
 ```
 
 ## Verification
@@ -465,6 +467,7 @@ For each program update, revise the affected sections above and both GitHub guid
 
 | Date | Revision | Change and verification |
 |---|---|---|
+| 2027-01-01 | v0.5.2 | Removed the 540p preview creation button in both languages. Existing previews remain playable. No migration. All 134 tests, production build and Linux shell syntax checks passed. Three smoke exports finished with an original-audio loudness warning. Recompiled BANCUT.exe and verified desktop startup and shutdown. Reproduced stale WebView2 HTML, then verified the new bundle and absence of the button on an existing Timeline in English and Russian. Video playback and Linux remain untested. |
 | 2026-12-31 | [v0.5.1 published](https://github.com/TheDragon69/BANCUT/releases/tag/v0.5.1) | Published eight [verified downloads](#verification). No migration from v0.5.0. Back up the library before updating. Finish paused copies first or reopen the original. Native ARM64 and interactive Linux imports remain untested. |
 | 2026-12-31 | v0.5.1 · video selection and progress | Restrict the picker and drops to supported video files. Restore stage labels, remaining time before Pause and percentage after Cancel. Device and window counts stay hidden. No migration. [Checks](#verification) covered 134 tests, production build, filter patterns and bilingual progress layout. Interactive picker and Linux desktop checks remain open. |
 | 2026-12-31 | v0.5.1 · studio controls | Open originals in place through one import button or a desktop drop. Hide device and window counts during transcription. Keep the video stream and discard the temporary export mix after QC. No migration from v0.5.0. Existing copies and exports stay intact. Complete pending transfers in v0.5.0 before switching. [Checks](#verification) covered 131 tests, the production build, Windows UI, local transcription, MP4 and MOV. Linux desktop drops and manual file dialogs remain unverified. |

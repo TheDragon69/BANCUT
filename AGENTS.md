@@ -4,6 +4,10 @@ Write **every commit** in both Russian and English, including documentation, fix
 
 Каждый коммит должен содержать русский и английский текст в первой строке и в описании, если оно есть. Используйте UTF-8 и проверяйте текст на GitHub. Название релиза — только `BANCUT X.Y.Z`. В описании сначала перечислите изменения на русском, затем на английском. В последней строке разместите ссылки на обе инструкции.
 
+After every program change, compile a fresh `BANCUT.exe` in the project root before running or handing off the app. For frontend changes, rebuild `web/dist` first with `npm.cmd --prefix web run build`. Then run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1` and verify that the new executable launches.
+
+После каждого изменения программы перед запуском или передачей приложения заново соберите `BANCUT.exe` в корне проекта. Если изменился интерфейс, сначала обновите `web/dist` командой `npm.cmd --prefix web run build`. Затем выполните `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1` и проверьте запуск нового файла.
+
 For every program update, update these three files in the same change.
 
 - [MASTER.md](MASTER.md) is the single project record. Revise affected behavior, implementation status, decisions and roadmap. Add a dated history entry covering changes, migration needs, checks run and remaining limitations.
