@@ -1,10 +1,11 @@
 import json
+import sys
 
 import pytest
 
 from scripts import publish_github
 from scripts.publish import ROOT, new_sources
-from scripts.release_info import GUIDES, URL, Release, footer, parse_info, prepare
+from scripts.release_info import GUIDES, URL, Release, footer, parse_info, prepare, published_notes
 
 
 def example():
@@ -54,6 +55,17 @@ def test_version_updates_are_repeatable(tmp_path):
     assert "### Changes in 9.8.7\n\n- Search is faster." in second["README.md"]
 
 
+def test_hosted_notes_use_only_current_public_bullets():
+    release = parse_info(example().replace("## Что нового", "<!-- local draft -->\n## Что нового"))
+    files = prepare(release, ROOT)
+    public = {name: files[name] for name in ("app/__init__.py", *GUIDES)}
+    assert published_notes(public) == release
+    assert "local draft" not in published_notes(public).notes
+    public["README.md"] += "\n### What’s new in 9.8.7\n"
+    with pytest.raises(ValueError, match="single"):
+        published_notes(public)
+
+
 def test_new_files(monkeypatch):
     monkeypatch.setattr("scripts.publish.git", lambda *args: "app/access.py\0web/dist/assets/index-a.js\0")
     assert new_sources() == ["app/access.py", "web/dist/assets/index-a.js"]
@@ -61,6 +73,60 @@ def test_new_files(monkeypatch):
         monkeypatch.setattr("scripts.publish.git", lambda *args: path + "\0")
         with pytest.raises(ValueError):
             new_sources()
+
+
+@pytest.mark.parametrize("name", [
+    ".gitignore", ".gitattributes", "Agents.md", "BANCUT.EXE", "info.md", "Publish.md",
+    "MASTER.md", "Publish.bat", ".github/workflows/extra.yml", ".GitHub/workflows/nested/local.yaml",
+])
+def test_local_files_cannot_be_added_to_the_release_list(name):
+    from scripts.release_guard import approved_paths
+
+    with pytest.raises(ValueError, match="Local-only"):
+        approved_paths(name, [name, "web/dist/assets/index-a.js", "web/dist/assets/index-b.css"])
+
+
+def test_publisher_checks_git_ignores_even_for_tracked_files(tmp_path, monkeypatch, capsys):
+    from scripts import publish
+    from scripts.release_guard import check_tree
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(publish, "ROOT", tmp_path)
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        monkeypatch.delenv(key, raising=False)
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "TheDragon69")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "161819702+TheDragon69@users.noreply.github.com")
+    git = publish.git
+    git("init", "--quiet")
+    names = [publish.MANIFEST, "notes/public.md", "notes/local copy.md"]
+    for name in [*names, "web/dist/assets/index-a.js", "web/dist/assets/index-b.css"]:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("", encoding="utf-8")
+    (tmp_path / publish.MANIFEST).write_text("\n".join(names), encoding="utf-8")
+    git("add", "--", ".")
+    (tmp_path / ".gitignore").write_text("/.gitignore\ndata/\nnotes/*.md\n!notes/public.md\n", encoding="utf-8")
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data/private.txt").write_text("private", encoding="utf-8")
+    (tmp_path / "notes/local copy.md").write_text("changed", encoding="utf-8")
+    first = git("write-tree")
+    with pytest.raises(ValueError, match="local copy.md") as blocked:
+        publish.check_worktree()
+    assert "public.md" not in str(blocked.value)
+    assert git("write-tree") == first
+    git("add", "--update", "--", ".")
+    with pytest.raises(ValueError, match="local copy.md"):
+        check_tree(git("write-tree"))
+
+    # No release version or remote is needed for an offline file preview.
+    (tmp_path / ".gitignore").write_text("/.gitignore\ndata/\n", encoding="utf-8")
+    before = git("write-tree")
+    monkeypatch.setattr(sys, "argv", ["publish", "--files"])
+    publish.main()
+    preview = capsys.readouterr().out
+    assert "notes/public.md" in preview and "data/private.txt" not in preview
+    assert git("write-tree") == before
 
 
 def test_retry_hosted_build_only_for_changed_untagged_candidate(monkeypatch):
@@ -126,7 +192,7 @@ def test_github_publish_and_verification(monkeypatch, tmp_path):
 
     monkeypatch.setattr(publish_github, "api", fake_api)
     monkeypatch.setattr(publish_github.subprocess, "run", upload)
-    publish_github.publish(release, sha)
+    publish_github.publish(sha)
     assert calls[-3:] == [("releases/1", "PATCH"), ("releases/1", "GET"), ("releases/latest", "GET")]
     assert not item["draft"] and item["body"] == release.notes
     item["assets"][0]["digest"] = "sha256:wrong"

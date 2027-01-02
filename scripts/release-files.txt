@@ -1,10 +1,4 @@
-.gitattributes
 .github/workflows/packages.yml
-.gitignore
-AGENTS.md
-BANCUT.exe
-MASTER.md
-Publish.bat
 README.md
 README.ru.md
 app/__init__.py
@@ -34,7 +28,6 @@ app/storage.py
 app/textutil.py
 app/transcripts.py
 app/transfers.py
-info.md
 packaging/Launcher.cs
 packaging/bancut.desktop
 packaging/build-linux.sh

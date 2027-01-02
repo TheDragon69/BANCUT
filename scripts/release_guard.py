@@ -8,6 +8,9 @@ import zipfile
 from pathlib import Path
 
 MANIFEST = "scripts/release-files.txt"
+LOCAL_ONLY = {".gitignore", ".gitattributes", "agents.md", "bancut.exe", "info.md",
+              "master.md", "publish.bat", "publish.md"}
+WORKFLOW = ".github/workflows/packages.yml"
 DIST = re.compile(r"web/dist/assets/index-[a-zA-Z0-9_-]+\.(css|js)")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 PRIVATE = re.compile(
@@ -46,6 +49,24 @@ def check_identity(identity):
 
 
 def approved_paths(manifest, names):
+    # Protect local files even in a fresh checkout without the owner's ignore file.
+    forbidden = sorted(name for name in names if name.casefold() in LOCAL_ONLY or (
+        name.casefold().startswith(".github/workflows/") and name != WORKFLOW))
+    if forbidden:
+        raise ValueError(f"Local-only files cannot be published: {forbidden}")
+    # git add --update includes tracked files even after an ignore rule is
+    # added. Check every candidate with Git's own rules, including negations.
+    result = subprocess.run(
+        ["git", "check-ignore", "--no-index", "--stdin", "-z"],
+        input=b"".join(name.encode("utf-8") + b"\0" for name in sorted(names)),
+        stdout=subprocess.PIPE,
+    )
+    if result.returncode not in (0, 1):
+        raise ValueError("Git could not check the release paths against ignore rules.")
+    if result.returncode == 0:
+        ignored = result.stdout.decode("utf-8").rstrip("\0").split("\0")
+        raise ValueError(f"Git ignore rules match public files: {ignored}. "
+                         "Review tracked files and the release list before publishing.")
     expected = set(manifest.splitlines())
     bundle = [p for p in names if DIST.fullmatch(p)]
     if sorted(Path(p).suffix for p in bundle) != [".css", ".js"]:

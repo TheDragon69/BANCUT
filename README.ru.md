@@ -1,6 +1,6 @@
 # BANCUT
 
-[English](README.md) · **Русский** · [Скачать](https://github.com/TheDragon69/BANCUT/releases/tag/v0.7.0) · [Документация проекта](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md)
+[English](README.md) · **Русский** · [Скачать](https://github.com/TheDragon69/BANCUT/releases/tag/v0.7.0)
 
 BANCUT помогает убрать ненормативную лексику из видео на русском и английском языках. Студия работает на вашем компьютере. Она распознаёт речь и отмечает найденные слова на шкале времени. По умолчанию звук на этих участках плавно затихает, а сами слова исчезают из субтитров.
 
@@ -141,13 +141,13 @@ sudo apt install "./bancut_0.7.0-1_$(dpkg --print-architecture).deb"
 
 Смена устройства сохраняет имеющиеся транскрипты. Извлечение звука, поиск слов, оформление субтитров и сведение по-прежнему выполняет процессор. Чтобы пропустить настройку видеокарты, перед запуском задайте `BANCUT_WHISPER_DEVICE` значение `cpu`. Значение `cuda` требует CUDA. По умолчанию используется `auto`.
 
-Студия сохраняет исходный видеопоток. [Клиенты API](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#rendering-performance) могут запросить преобразование в H.264 через NVENC.
+Студия сохраняет исходный видеопоток. [Клиенты API](app/schemas.py) могут запросить преобразование в H.264 через NVENC.
 
 При повторном импорте того же видео можно использовать готовые результаты распознавания и данные звуковой волны. Библиотека загружает краткие сведения о проектах, а подробные отчёты о качестве — при открытии.
 
 ## Запуск из исходного кода
 
-**Windows x64.** Дважды щёлкните [BANCUT.exe](BANCUT.exe) в папке исходного кода с правом записи. Сохраните всю структуру папок. Программа запуска без цифровой подписи настроит окружение в фоне и откроет студию через Microsoft Edge WebView2 Runtime. Для первой настройки и загрузки модели нужен интернет. При ошибке запуска проверьте `.bancut/desktop.log`. Для пересборки выполните `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1` из корня репозитория.
+**Windows x64.** В папке исходного кода с правом записи соберите программу запуска из корня репозитория командой `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1`. Дважды щёлкните полученный `BANCUT.exe` и сохраните всю структуру папок. Программа запуска без цифровой подписи настроит окружение в фоне и откроет студию через Microsoft Edge WebView2 Runtime. Для первой настройки и загрузки модели нужен интернет. При ошибке запуска проверьте `.bancut/desktop.log`. В ZIP для Windows программа запуска уже есть.
 
 **Linux.** Установите [зависимости для архивов](#linux) и выполните команду из корня репозитория в графическом сеансе Ubuntu 24.04.
 
@@ -162,7 +162,7 @@ bash scripts/start-linux.sh
 - PowerShell — `$env:BANCUT_API_TOKEN = python -c "import secrets; print(secrets.token_hex(32))"`
 - Bash — `export BANCUT_API_TOKEN="$(python -c 'import secrets; print(secrets.token_hex(32))')"`
 
-Выполните `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers`. В клиенте прочитайте токен из переменной окружения и передавайте заголовок `Authorization: Bearer <token>` с каждым запросом к API, включая `GET /api/openapi.json`. Не помещайте токен в ссылки, журналы или Git. При запуске приложения авторизация происходит автоматически. См. [варианты рендера](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#render-contract).
+Выполните `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers`. В клиенте прочитайте токен из переменной окружения и передавайте заголовок `Authorization: Bearer <token>` с каждым запросом к API, включая `GET /api/openapi.json`. Не помещайте токен в ссылки, журналы или Git. При запуске приложения авторизация происходит автоматически. См. [варианты рендера](app/schemas.py).
 
 ### Пример для проверки
 
@@ -174,10 +174,10 @@ python scripts/make_demo_clip.py --out demo.mp4 --srt demo.srt
 
 ### Разработка
 
-**Для сопровождающих проекта в Windows.** В рабочей копии репозитория `Publish.bat` читает из `info.md` версию, которую указал владелец, и список изменений на двух языках. Для предварительного просмотра выполните `Publish.bat --check`. Двойной щелчок отправляет коммит и запускает [сборку и публикацию на GitHub](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#publishing-a-github-release). В дистрибутивы приложения этот инструмент не входит.
+В репозитории хранится исходный код программы запуска для Windows. В пакеты для Windows входит готовая программа запуска. Описание релиза формируется из списков изменений текущей версии в русской и английской инструкциях. Локальные черновики и настройки сопровождающего исключены из списка публичных файлов.
 
-Для публикации требуется адрес GitHub noreply владельца. Скрипт проверяет список публичных файлов в `scripts/release-files.txt` и ищет личные пути, адреса электронной почты и распространённые виды секретов. Проверьте все изменения вручную. Всё содержимое коммита, включая комментарии в `info.md` и справочник проекта, становится общедоступным при отправке. В будущие пакеты приложения справочник и скрипт публикации не войдут.
+Прежде чем добавлять изменения в индекс в своём клоне, настройте локальные исключения Git для личных файлов, особенно `data/`, `.bancut/`, `web/node_modules/`, медиафайлов, журналов и учётных данных. Проверьте `git status --short` и добавляйте в индекс только нужные исходные файлы.
 
 Готовый интерфейс находится в `web/dist`. Для повторной сборки используйте Node.js версии 20.19+ или 22.12+ и выполните `npm ci` и `npm run build` в папке `web/`. В корне репозитория запустите `python -m pytest -q` для проверки тестов или `python scripts/smoke.py` для пробного рендера во всех трёх режимах.
 
-В документации проекта на английском языке доступны [настройки](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#configuration), [методы API](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#api-overview), [результаты проверок](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#verification), [план развития](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#roadmap) и [история изменений](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#change-history).
+См. [параметры настройки](app/config.py), [методы API](app/main.py), [параметры рендера](app/schemas.py) и [историю выпусков](https://github.com/TheDragon69/BANCUT/releases).

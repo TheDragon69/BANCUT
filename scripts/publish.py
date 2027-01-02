@@ -32,7 +32,7 @@ def new_sources() -> list[str]:
     return sources
 
 
-def check_worktree():
+def check_worktree() -> set[str]:
     for role in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):
         check_identity(git("var", role))
     names = set(filter(None, git("ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0")))
@@ -45,6 +45,7 @@ def check_worktree():
         if path.stat().st_size > 5 * 1024 * 1024:
             raise ValueError("Unexpected large release file.")
         inspect_bytes(name, path.read_bytes())
+    return paths
 
 
 def preflight(release: Release, offline: bool) -> bool:
@@ -123,9 +124,17 @@ def commit(release: Release, files: dict[str, str], work: Path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="validate and preview without writing or pushing")
+    preview = parser.add_mutually_exclusive_group()
+    preview.add_argument("--check", action="store_true", help="validate and preview without writing or pushing")
+    preview.add_argument("--files", action="store_true", help="list public source paths before any version or build edits")
     args = parser.parse_args()
     os.chdir(ROOT)
+    if args.files:
+        paths = check_worktree()
+        print(f"Public source snapshot before building ({len(paths)} files, including unchanged files):")
+        print(*sorted(paths), sep="\n")
+        print("Preview only. No build, commit or push.")
+        return
     release = parse_info(Path("info.md").read_text(encoding="utf-8-sig"))
     retry = preflight(release, args.check)
     print(f"BANCUT {release.version}\n\n{release.notes}\n", flush=True)

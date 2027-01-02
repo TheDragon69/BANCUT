@@ -1,6 +1,6 @@
 # BANCUT
 
-**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.7.0) · [Project handbook](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md)
+**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.7.0)
 
 BANCUT is a local video editor that detects profanity in Russian and English speech. It transcribes a video and marks words on a timeline. By default, it fades those words to silence and removes them from the exported subtitles.
 
@@ -141,13 +141,13 @@ After current jobs finish, restart BANCUT. BANCUT tries NVIDIA CUDA for speech r
 
 Changing the device keeps existing transcripts. Audio extraction, text filtering, caption formatting and mixing still use the CPU. Set `BANCUT_WHISPER_DEVICE` before launch to `cpu` to skip GPU setup or `cuda` to require CUDA. The default is `auto`.
 
-The studio preserves the original video stream. [API clients](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#rendering-performance) can request H.264 conversion with NVENC.
+The studio preserves the original video stream. [API clients](app/schemas.py) can request H.264 conversion with NVENC.
 
 Identical imports can share recognition and waveform results. The library loads project summaries and fetches detailed quality reports when you open them.
 
 ## Run from source
 
-**Windows x64.** Double-click [BANCUT.exe](BANCUT.exe) in the writable checkout. Keep the whole folder together. The unsigned launcher runs setup in the background and opens the studio using Microsoft Edge WebView2 Runtime. First setup and model downloads need internet access. Check `.bancut/desktop.log` if startup fails. To rebuild the launcher, run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1` from the repository root.
+**Windows x64.** In a writable source checkout, build the launcher from the repository root with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1`. Double-click the resulting `BANCUT.exe` and keep the whole folder together. The unsigned launcher runs setup in the background and opens the studio using Microsoft Edge WebView2 Runtime. First setup and model downloads need internet access. Check `.bancut/desktop.log` if startup fails. The Windows ZIP already includes the launcher.
 
 **Linux.** Install the [archive dependencies](#linux), then run this command from the repository root in an Ubuntu 24.04 desktop session.
 
@@ -162,7 +162,7 @@ Close the window to stop the local service. Wait for imports and exports to fini
 - PowerShell — `$env:BANCUT_API_TOKEN = python -c "import secrets; print(secrets.token_hex(32))"`
 - Bash — `export BANCUT_API_TOKEN="$(python -c 'import secrets; print(secrets.token_hex(32))')"`
 
-Run `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers`. Read the token from the environment in your client and send `Authorization: Bearer <token>` on every API request, including `GET /api/openapi.json`. Keep it out of URLs, logs and Git. The desktop launcher handles authentication on its own. See [render variants](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#render-contract).
+Run `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers`. Read the token from the environment in your client and send `Authorization: Bearer <token>` on every API request, including `GET /api/openapi.json`. Keep it out of URLs, logs and Git. The desktop launcher handles authentication on its own. See [render variants](app/schemas.py).
 
 ### Try a sample
 
@@ -174,10 +174,10 @@ Select `demo.mp4`, then upload `demo.srt` under **Transcript**. The synthetic vi
 
 ### Development
 
-**For maintainers using the Windows source checkout.** `Publish.bat` reads the owner’s version and bilingual changes from `info.md`. Run `Publish.bat --check` to preview. Double-clicking it pushes the release commit and starts [GitHub packaging and publication](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#publishing-a-github-release). This tool is separate from the desktop downloads.
+The repository contains source code for the Windows launcher. Windows downloads include the compiled launcher. The release description uses the current Russian and English change lists in the guides. Local drafts and maintainer settings are excluded from the public source list.
 
-The publisher requires the owner’s GitHub noreply identity, checks the public file list in `scripts/release-files.txt` and scans for private paths, email addresses and common credentials. Review each diff yourself. Everything committed, including comments in `info.md` and the handbook, becomes public on push. Future app packages exclude the handbook and publisher.
+Before staging changes in your own clone, set local Git exclusions for private files, especially `data/`, `.bancut/`, `web/node_modules/`, media, logs and credentials. Review `git status --short` and stage only the intended source files.
 
 The built interface is included in `web/dist`. To rebuild with Node.js 20.19+ or 22.12+, run `npm ci` and `npm run build` in `web/`. From the repository root, run `python -m pytest -q` for the test suite or `python scripts/smoke.py` for a three-variant render check.
 
-See [configuration](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#configuration), [API routes](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#api-overview), [verification results](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#verification), [roadmap](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#roadmap) and [change history](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#change-history).
+See [configuration settings](app/config.py), [API routes](app/main.py), [render options](app/schemas.py) and the [release history](https://github.com/TheDragon69/BANCUT/releases).

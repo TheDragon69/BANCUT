@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 from scripts.release_guard import verify_commit, verify_windows_zip
-from scripts.release_info import GUIDES, REPO, URL, Release, app_version, parse_info, verify_guides
+from scripts.release_info import GUIDES, REPO, URL, Release, published_notes, verify_guides
 
 
 def require(condition, message):
@@ -76,12 +76,12 @@ def check_release(item, release, hashes, *, draft, allow_missing=False):
     return missing
 
 
-def publish(release: Release, sha: str):
+def publish(sha: str):
+    files = {path: Path(path).read_text(encoding="utf-8") for path in ("app/__init__.py", *GUIDES)}
+    release = published_notes(files)
     require(api(f"commits/{sha}")["commit"]["message"].strip() == release.subject,
-            "GitHub commit message does not match info.md.")
-    require(app_version(Path("app/__init__.py").read_text(encoding="utf-8")) == release.version,
-            "Wrong app version.")
-    verify_guides({path: Path(path).read_text(encoding="utf-8") for path in GUIDES}, release)
+            "GitHub commit message does not match the release.")
+    verify_guides(files, release)
     hashes = assets_for(release)
     check_main(sha)
     pages = json.loads(subprocess.check_output(
@@ -112,4 +112,4 @@ if __name__ == "__main__":
     require(os.environ.get("GITHUB_REPOSITORY") == REPO and os.environ.get("GITHUB_EVENT_NAME") == "push"
             and os.environ.get("GITHUB_REF") == "refs/heads/main", "Run only in the main push workflow.")
     verify_commit(os.environ["GITHUB_SHA"])
-    publish(parse_info(Path("info.md").read_text(encoding="utf-8-sig")), os.environ["GITHUB_SHA"])
+    publish(os.environ["GITHUB_SHA"])

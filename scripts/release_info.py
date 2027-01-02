@@ -82,11 +82,31 @@ def verify_guides(files: dict[str, str], release: Release):
             raise ValueError(f"Check release and download links in {name}.")
 
 
+def published_notes(files: dict[str, str]) -> Release:
+    """Reconstruct only the release bullets already printed in the public guides."""
+    version = app_version(files["app/__init__.py"])
+    sections = []
+    for path, heading in zip(GUIDES, ("Что нового в", "What’s new in")):
+        marker = f"### {heading} {version}"
+        lines = files[path].splitlines()
+        if lines.count(marker) != 1:
+            raise ValueError(f"Expected a single {version} release section in {path}.")
+        bullets = []
+        for line in lines[lines.index(marker) + 1:]:
+            if line.startswith("##"):
+                break
+            if line.strip():
+                bullets.append(line)
+        sections.append("\n".join(bullets))
+    return parse_info(f"Version: {version}\n## Что нового\n{sections[0]}\n"
+                      f"## What’s New\n{sections[1]}\n{footer('main')}")
+
+
 def prepare(release: Release, root: Path) -> dict[str, str]:
     """Plan all edits before writing. Retain historical versions and dependency pins."""
     files = {path: (root / path).read_text(encoding="utf-8") for path in (
         "app/__init__.py", "web/package.json", "web/package-lock.json", "web/index.html",
-        "packaging/setup.iss", "MASTER.md", *GUIDES,
+        "packaging/setup.iss", *GUIDES,
     )}
     old = app_version(files["app/__init__.py"])
     new = release.version
@@ -119,7 +139,11 @@ def prepare(release: Release, root: Path) -> dict[str, str]:
                        + history + f"## {downloads} v{new}\n"
                        + downloads_text.replace(old, new) + "\n## " + rest)
     verify_guides(files, release)
-    master = files["MASTER.md"].splitlines(keepends=True)
+    if published_notes(files) != release:
+        raise ValueError("The generated guide sections differ from the approved release notes.")
+    if not (root / "MASTER.md").is_file():
+        return files
+    master = (root / "MASTER.md").read_text(encoding="utf-8").splitlines(keepends=True)
     if f"[Release v{old}]" not in master[2] or f"for BANCUT v{old}." not in master[4]:
         raise ValueError("Check the current release and review date at the top of MASTER.md.")
     master[2] = master[2].replace(f"v{old}", release.tag)

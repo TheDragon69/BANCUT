@@ -117,7 +117,16 @@ def test_public_tree_rejects_personal_content():
     guard.check_identity("TheDragon69 <161819702+TheDragon69@users.noreply.github.com>")
 
 
-def test_package_manifest_rejects_unexpected_files_and_content(tmp_path):
+def test_package_manifest_rejects_unexpected_files_and_content(tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    for name in guard.package_files("windows") | {guard.MANIFEST}:
+        dest = source / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if name == "BANCUT.exe":
+            dest.write_bytes(b"MZ test launcher")
+        else:
+            shutil.copyfile(name, dest)
+    monkeypatch.chdir(source)
     root = tmp_path / "BANCUT"
     for name in guard.package_files("windows"):
         dest = root / name
