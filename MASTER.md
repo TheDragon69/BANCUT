@@ -360,6 +360,8 @@ BANCUT.exe         Windows desktop launcher (rebuild after every program change)
 
 ## Verification
 
+**v0.6.1 published 2027-01-02.** [Build 53261150269](https://github.com/TheDragon69/BANCUT/actions/runs/53261150269) packaged [48ef0a7](https://github.com/TheDragon69/BANCUT/commit/48ef0a7ab3a15c40d8fe220c779b8fd1c8c41537). The Windows x64 installer and Ubuntu x64 DEB and portable builds passed desktop launch and shutdown checks. Both Linux architectures passed launcher and archive comparisons against their DEBs. The Windows ZIP and both Linux archive formats contained the tested UI, scripts, backend and guides. Verified the bilingual commit, annotated tag, tagged guides, release notes, latest status and all eight public download URLs and SHA-256 digests. Native ARM64 startup and interactive Linux dialog checks remain open.
+
 **v0.6.0 published 2027-01-01.** [Build 53163171914](https://github.com/TheDragon69/BANCUT/actions/runs/53163171914) packaged [4827c54](https://github.com/TheDragon69/BANCUT/commit/4827c54d7326ce42062444b1139b317f9e991312). Windows x64 installer startup and shutdown passed. Ubuntu x64 launched the DEB and both portable formats. Both Linux architectures passed launcher and archive comparisons against the DEBs. The Windows ZIP contained the launcher, backend, scripts and rebuilt UI. Verified the annotated tag, both tagged guides, bilingual GitHub text, all eight download URLs and SHA-256 digests, and latest release status. Native ARM64 and Linux GPU execution remain untested.
 
 ### Long stream speed check on 2027-01-01 · v0.6.0
@@ -528,6 +530,7 @@ For each program update, revise the affected sections above and both GitHub guid
 
 | Date | Revision | Change and verification |
 |---|---|---|
+| 2027-01-02 | [v0.6.1 published](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.1) | Published eight [verified downloads](#verification). Upgrade the whole app. No migration from v0.6.0. Native ARM64 startup remains untested. |
 | 2027-01-02 | v0.6.1 | Localized the cache and project deletion dialogs and clarified which files remain. Restart the updated studio. No data migration or API changes. All 155 tests, the production UI build, Windows launcher startup and shutdown, Linux shell syntax and guide checks passed. All three smoke exports completed. Only the original audio triggered a loudness warning. Edge checks with temporary projects covered both languages, library and Settings deletion, filtered cleanup, cancellation, focus return and a long title at 320 px. Native Linux dialogs remain untested. |
 | 2027-01-01 | [v0.6.0 published](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.0) | Verified all eight [packages](#verification). Upgrade the whole app. No migration from v0.5.2. Native ARM64 remains untested. |
 | 2027-01-01 | v0.6.0 | Packages the stream, review and storage improvements below for Windows and Linux. No migration from v0.5.2. The [long recording test](#verification) took 10 min 33 s and retained one sample-jump warning. Native ARM64 and Linux GPU testing remain open. |
