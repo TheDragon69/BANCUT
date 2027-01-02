@@ -66,7 +66,8 @@ const en = {
   'qc.clock': ({ mix, expected, gap }) => `Mix ${mix}s, analysis ${expected}s, output discontinuity: ${gap}.`,
   'library.delete': ({ name }) => `Delete project “${name}”`,
   'library.cleanup': 'Clear Cache',
-  'library.confirmCleanup': 'Permanently delete ALL projects and clear analysis caches and unfinished copies? This includes projects hidden by search, imported copies, transcripts, internal renders and reports. Originals, external exports and installed models will stay. This cannot be undone.',
+  'library.confirmCleanup': 'Permanently delete all projects and clear the cache? This includes projects hidden by your search.',
+  'library.cleanupDetails': 'BANCUT will delete transcripts, reports, internal exports and all video copies, including unfinished ones. Original videos, exports saved outside the projects and installed models will stay on disk.',
   'library.cleaned': 'All projects deleted and cache cleared.',
   'library.noSource': 'No source',
   'library.reimport': 'To play or render again, import the original video as a new project.',
@@ -131,6 +132,8 @@ const en = {
 
   // ---------------------------------------------------------------- common
   'common.apply': 'Apply',
+  'common.attention': 'Attention',
+  'common.confirm': 'OK',
   'common.cancel': 'Cancel',
   'common.close': 'Close',
   'common.delete': 'Delete',
@@ -401,8 +404,8 @@ const en = {
   'settings.dangerHint':
     'Deleting this project removes its internal files. The original video and exports saved outside the project stay on disk.',
   'settings.deleteProject': 'Delete project',
-  'settings.confirmDelete': ({ name }) =>
-    `Delete project "${name}", its internal files and its unshared cache? This cannot be undone.`,
+  'settings.confirmDelete': ({ name }) => `Permanently delete the project “${name}”?`,
+  'settings.deleteDetails': 'BANCUT will delete the project files and any cached data used only by this project. The original video and exports saved outside the project will stay on disk.',
 
   // ---------------------------------------------------------------- api client fallbacks
   'api.validationError': 'Validation error',
@@ -463,7 +466,8 @@ const ru: Record<TranslationKey, Entry> = {
   'qc.clock': ({ mix, expected, gap }) => `Микс ${mix} с, анализ ${expected} с. Разрыв: ${gap === 'True' ? 'да' : gap === 'False' ? 'нет' : 'неизвестно'}.`,
   'library.delete': ({ name }) => `Удалить проект «${name}»`,
   'library.cleanup': 'Очистить кэш',
-  'library.confirmCleanup': 'Удалить ВСЕ проекты и удалить кэш анализа и незавершённые копии? Будут удалены даже скрытые поиском проекты, копии видео, расшифровки, внутренние рендеры и отчёты. Оригиналы, внешние экспорты и установленные модели сохранятся. Это действие необратимо.',
+  'library.confirmCleanup': 'Безвозвратно удалить все проекты и очистить кэш? Удалятся даже проекты, которых нет в результатах поиска.',
+  'library.cleanupDetails': 'BANCUT удалит расшифровки, отчёты, внутренние файлы экспорта и все копии видео, включая незавершённые. Оригиналы видео, файлы экспорта вне проектов и установленные модели останутся на диске.',
   'library.cleaned': 'Все проекты удалены, кэш очищен.',
   'library.noSource': 'Нет видео',
   'library.reimport': 'Для воспроизведения или повторного экспорта импортируйте оригинал в новый проект.',
@@ -528,6 +532,8 @@ const ru: Record<TranslationKey, Entry> = {
 
   // ---------------------------------------------------------------- common
   'common.apply': 'Применить',
+  'common.attention': 'Внимание',
+  'common.confirm': 'Подтвердить',
   'common.cancel': 'Отмена',
   'common.close': 'Закрыть',
   'common.delete': 'Удалить',
@@ -798,8 +804,8 @@ const ru: Record<TranslationKey, Entry> = {
   'settings.dangerHint':
     'При удалении проекта удаляются его внутренние файлы. Оригинал видео и файлы экспорта вне проекта останутся на диске.',
   'settings.deleteProject': 'Удалить проект',
-  'settings.confirmDelete': ({ name }) =>
-    `Удалить проект «${name}», его внутренние файлы и кэш, который не используют другие проекты? Это действие необратимо.`,
+  'settings.confirmDelete': ({ name }) => `Безвозвратно удалить проект «${name}»?`,
+  'settings.deleteDetails': 'BANCUT удалит файлы проекта и те данные кэша, которые нужны только этому проекту. Оригинал видео и файлы экспорта вне проекта останутся на диске.',
 
   // ---------------------------------------------------------------- api client fallbacks
   'api.validationError': 'Ошибка валидации',

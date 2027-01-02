@@ -3,6 +3,7 @@ import { api, errorLines } from '../api';
 import { localizeMessage, statusLabel, useI18n } from '../i18n';
 import type { Job, Project, ProjectSummary } from '../types';
 import { fmtDateTime, fmtDuration } from '../util';
+import DeleteDialog from './DeleteDialog';
 import Icon from './Icon';
 
 interface Props {
@@ -131,19 +132,19 @@ function Thumbnail({ project }: { project: ProjectSummary }) {
 export default function Library({ summaries, loading, onRefresh, onStorageChanged, notify, onOpen, onCreated }: Props) {
   const { t } = useI18n();
   const [query, setQuery] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<ProjectSummary | 'all' | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const remove = async (project?: ProjectSummary) => {
-    const prompt = project ? t('settings.confirmDelete', { name: project.title }) : t('library.confirmCleanup');
-    if (deleting || !window.confirm(prompt)) return;
+  const remove = async (confirmed: boolean) => {
+    setDeleteTarget(null);
+    if (!confirmed || !deleteTarget || deleting) return;
     setDeleting(true);
     try {
-      if (project) await api.deleteProject(project.id);
-      else {
+      if (deleteTarget === 'all') {
         await api.clearCacheAndProjects();
         setQuery('');
-      }
-      notify('success', [t(project ? 'project.deletedToast' : 'library.cleaned')]);
+      } else await api.deleteProject(deleteTarget.id);
+      notify('success', [t(deleteTarget === 'all' ? 'library.cleaned' : 'project.deletedToast')]);
     } catch (err) {
       notify('error', errorLines(err).map(line => localizeMessage(t, line)));
     } finally {
@@ -163,7 +164,7 @@ export default function Library({ summaries, loading, onRefresh, onStorageChange
             <input type="search" value={query} aria-label={t('library.search')} placeholder={t('library.search')}
               onChange={e => setQuery(e.target.value)} />
           </label>}
-          <button className="btn small ghost" onClick={() => void remove()} disabled={loading || deleting}>
+          <button className="btn small ghost" onClick={() => setDeleteTarget('all')} disabled={loading || deleting}>
             {t('library.cleanup')}
           </button>
           <button className="btn square small ghost" onClick={onRefresh} disabled={loading || deleting}
@@ -194,11 +195,12 @@ export default function Library({ summaries, loading, onRefresh, onStorageChange
               </button>
               <button className="btn square small ghost" disabled={loading || deleting}
                 aria-label={t('library.delete', { name: p.title })} title={t('settings.deleteProject')}
-                onClick={() => void remove(p)}><Icon name="trash" size={16} /></button>
+                onClick={() => setDeleteTarget(p)}><Icon name="trash" size={16} /></button>
             </div>
           ))}
         </div>}
       </section>
+      {deleteTarget && <DeleteDialog target={deleteTarget} onDecision={remove} />}
     </div>
   );
 }

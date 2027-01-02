@@ -1,8 +1,8 @@
 # BANCUT project handbook
 
-[English guide](README.md) · [Руководство на русском](README.ru.md) · [Release v0.6.0](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.0)
+[English guide](README.md) · [Руководство на русском](README.ru.md) · [Release v0.6.1](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.1)
 
-**Reviewed 2027-01-01** for BANCUT v0.6.0. This is the single record of product decisions, implementation status, engineering reference, measurements, roadmap and change history.
+**Reviewed 2027-01-02** for BANCUT v0.6.1. This is the single record of product decisions, implementation status, engineering reference, measurements, roadmap and change history.
 
 [Current scope](#current-scope) · [Publishing](#publishing-a-github-release) · [Pipeline](#pipeline) · [Render contract](#render-contract) · [Configuration](#configuration) · [API](#api-overview) · [Source map](#project-layout) · [Verification](#verification) · [Roadmap](#roadmap) · [History](#change-history)
 
@@ -11,6 +11,8 @@
 BANCUT is a local video editor. Version 0.3.0 opens a desktop window. Published v0.2.1 packages still open a browser. It identifies Russian and English profanity in a video, edits the soundtrack at detected times and produces a video plus separate captions and quality reports. The studio offers one final clean export. The API also supports existing editing and original-audio workflows.
 
 **Version 0.5.0** adds resumable imports, linked originals, optional 540p previews, searchable cues, a persistent queue, RF64 audio, faster mutes and mixed-language recovery. Back up the entire data directory before the [automatic library migration](#jobs-and-storage). The [six-hour audit](https://github.com/TheDragon69/BANCUT/blob/v0.4.0/FIX.md) records the original criteria.
+
+**Version 0.6.1.** The [studio](#studio-workflow) now handles deletion confirmations for projects and cache cleanup in English and Russian. Storage and deletion rules are unchanged. No migration or reanalysis is needed from v0.6.0.
 
 **Version 0.6.0.** The source accelerates [CUDA transcription](#gpu-transcription) and [final audio processing](#rendering-performance) for long videos. It also reduces work during analysis, checkpoint recovery, project opening and transcript review. See the [local measurements](#verification). Recognition still uses beam 5. The studio shows the loudness measurement stage and labels the normalization method and QC time in both languages. Mute curves, database schema and cache formats are unchanged. No migration or reanalysis is needed from v0.5.2. Existing transcripts remain valid.
 
@@ -190,6 +192,7 @@ Fix text in place with `gh release edit "$tag" --repo "$repo" --title "$title" -
 - Drag the waveform, use arrow keys for 250 ms steps or navigate detections. Click grouped markers to zoom into dense regions. Wheel or ± zooms, Shift + wheel or the lower slider pans, **Fit all** resets the view and **Follow playhead** tracks playback. The canvas uses a 480-peak overview and max-pooled slices of 10 ms peaks. Older projects show the overview until reanalysis.
 - **Clean export** uses gradual mute, the original video stream and a temporary mix. Select **Auto**, **MP4**, **MOV** or **WebM**, resolve blockers and choose **Export clean video…** to open Save As. Review export history and listen to the result. Earlier exports retain their available audio downloads.
 - Deletion in the library or Settings removes project files, job history and unshared cache entries after confirmation. Locked files can leave partial cleanup. **Clear Cache** deletes all projects including filtered rows, incomplete copies, internal outputs and analysis caches. External originals, chosen export destinations and installed models remain.
+- **v0.6.1.** These three entry points use a shared modal HTML dialog in the studio language so the WebView no longer supplies the site address or button text. English uses **Attention**, **Cancel** and **OK**. Russian uses **Внимание**, **Отмена** and **Подтвердить**. Cancel receives initial focus. Escape dismisses the dialog without sending a request.
 - Icons and import artwork are local SVG. Keep `web/tokens/studio.json` and `web/src/tokens.css` synchronized. Rebuild `web/dist` after frontend changes.
 
 In v0.6.0, filtered and unfiltered cue lists share a six-entry cache. Scrolling and time jumps reuse the matching rows for the same case-folded search and revision. Project deletion and full cleanup clear the search, caption and token caches. Waveform generation reduces the minimum and maximum of each 10 ms block before widening the extrema to handle −32768. Range reads stop at the available data and pool peaks in NumPy, including repeated sample positions at high zoom.
@@ -525,6 +528,7 @@ For each program update, revise the affected sections above and both GitHub guid
 
 | Date | Revision | Change and verification |
 |---|---|---|
+| 2027-01-02 | v0.6.1 | Localized the cache and project deletion dialogs and clarified which files remain. Restart the updated studio. No data migration or API changes. All 155 tests, the production UI build, Windows launcher startup and shutdown, Linux shell syntax and guide checks passed. All three smoke exports completed. Only the original audio triggered a loudness warning. Edge checks with temporary projects covered both languages, library and Settings deletion, filtered cleanup, cancellation, focus return and a long title at 320 px. Native Linux dialogs remain untested. |
 | 2027-01-01 | [v0.6.0 published](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.0) | Verified all eight [packages](#verification). Upgrade the whole app. No migration from v0.5.2. Native ARM64 remains untested. |
 | 2027-01-01 | v0.6.0 | Packages the stream, review and storage improvements below for Windows and Linux. No migration from v0.5.2. The [long recording test](#verification) took 10 min 33 s and retained one sample-jump warning. Native ARM64 and Linux GPU testing remain open. |
 | 2027-01-01 | Unreleased after v0.5.2 · long streams | Grouped compatible CUDA decoding requests, added partial progress, measured the muted mix before selecting normalization and separated the loudness estimate from encoding. No migration or reanalysis required. [Checks](#verification) covered 155 tests, real CUDA analysis, checkpoint replay, full MP4 export, production web build, Windows desktop launch and shutdown, and bilingual guide links. Clean and edited smoke exports passed. The unedited smoke export retained its original loudness warning. Labeled long-form recall, listening tests and Linux GPU behavior remain open. |

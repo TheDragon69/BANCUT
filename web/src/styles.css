@@ -151,6 +151,16 @@ html:not([data-desktop-drop]) .drop-title, html[data-desktop-drop] .picker-title
 .empty-state svg { margin-bottom: 6px; color: var(--faint); }
 .empty-state.small { padding: 16px 0; }
 
+.delete-dialog {
+  width: min(440px, 92vw); padding: var(--pad); border: 1px solid var(--edge);
+  border-radius: var(--radius); background: var(--raised); color: var(--ink);
+}
+.delete-dialog::backdrop { background: #0008; }
+.delete-dialog h2 { margin-bottom: 12px; }
+.delete-dialog .muted { margin-top: 8px; }
+.delete-dialog .form-actions { justify-content: flex-end; margin-top: var(--pad); }
+.delete-dialog .btn { min-width: 80px; }
+
 /* Workspace */
 .card, .add-slot-form { padding: var(--pad); background: var(--panel); border-radius: var(--radius); }
 .card-head, .preflight-label, .metric, .qc-check-label { justify-content: space-between; }

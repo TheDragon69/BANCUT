@@ -2,6 +2,7 @@ import { useI18n } from '../i18n';
 import { useState } from 'react';
 import type { Project } from '../types';
 import { parseList } from '../util';
+import DeleteDialog from './DeleteDialog';
 
 interface Props {
   project: Project;
@@ -19,6 +20,7 @@ export default function ProjectSettings({ project, onSave, onDelete }: Props) {
   const [maxTruePeak, setMaxTruePeak] = useState(String(project.max_true_peak));
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
   const save = async () => {
@@ -46,11 +48,6 @@ export default function ProjectSettings({ project, onSave, onDelete }: Props) {
     setSaving(false);
     setSaved(ok);
     if (ok) window.setTimeout(() => setSaved(false), 2500);
-  };
-
-  const remove = async () => {
-    if (!window.confirm(t('settings.confirmDelete', { name: project.title }))) return;
-    await onDelete();
   };
 
   return (
@@ -111,10 +108,14 @@ export default function ProjectSettings({ project, onSave, onDelete }: Props) {
           <h2>{t('settings.dangerHeading')}</h2>
         </div>
         <p className="hint">{t('settings.dangerHint')}</p>
-        <button type="button" className="btn danger" onClick={remove}>
+        <button type="button" className="btn danger" onClick={() => setConfirmingDelete(true)}>
           {t('settings.deleteProject')}
         </button>
       </section>
+      {confirmingDelete && <DeleteDialog target={project} onDecision={confirmed => {
+        setConfirmingDelete(false);
+        if (confirmed) void onDelete();
+      }} />}
     </div>
   );
 }

@@ -1,16 +1,20 @@
 # BANCUT
 
-**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.0) · [Project handbook](MASTER.md)
+**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.1) · [Project handbook](MASTER.md)
 
 BANCUT is a local video editor that detects profanity in Russian and English speech. It transcribes a video and marks words on a timeline. By default, it fades those words to silence and removes them from the exported subtitles.
 
 You get one video and separate SRT and WebVTT subtitles. By default, FFmpeg copies the picture without re-encoding it. BANCUT adds no watermark or overlays. Graphics already in the video stay visible.
 
-**BANCUT 0.6.0 opens in its own window.** Choose [Windows](#windows) or [Linux](#linux) to get started. Once the studio opens, [clean your first video](#clean-your-first-video).
+**BANCUT 0.6.1 opens in its own window.** Choose [Windows](#windows) or [Linux](#linux) to get started. Once the studio opens, [clean your first video](#clean-your-first-video).
 
-### What’s new in 0.6.0
+### What’s new in 0.6.1
 
-**Before upgrading**, close BANCUT and back up the [data directory](#files-and-privacy). No migration is needed from v0.5.0 through v0.5.2. Older libraries are converted automatically. Restore your backup before returning to v0.4.0.
+**Before upgrading**, close BANCUT and back up the [data directory](#files-and-privacy). No migration is needed from v0.5.0 through v0.6.0. Older libraries are converted automatically. Restore your backup before returning to v0.4.0.
+
+**Clear Cache** and **Delete project** now open an **Attention** dialog in the studio language. The warning explains which files will be deleted and which will stay on disk. The local server address no longer appears.
+
+### Changes in 0.6.0
 
 Long recordings transcribe and export faster. Transcript search, waveform drawing and project opening also take less time. Resuming skips audio reads for completed sections.
 
@@ -30,7 +34,7 @@ The Timeline no longer shows **Create 540p preview**. You can still switch betwe
 - The progress bar names the current stage, including audio extraction and transcription. The estimated time remaining appears to the left of **Pause** when available. The percentage stays to the right of **Cancel**.
 - **Clean export** keeps the original video stream. Choose **Auto**, **MP4**, **MOV** or **WebM** under **Format**. The format must support the source codec. The temporary audio mix is removed after quality checks. Captions and reports remain available.
 
-Existing projects and saved exports stay as they are. Finish any paused file copies in v0.5.0 before switching, or import the original again in v0.6.0.
+Existing projects and saved exports stay as they are. Finish any paused file copies in v0.5.0 before switching, or import the original again in v0.6.1.
 
 ### Working with long recordings
 
@@ -40,19 +44,19 @@ Existing projects and saved exports stay as they are. Finish any paused file cop
 - Re-run automatic analysis to check for missed language changes at the ends of speech sections. Older automatic checkpoints may restart. Recognition can still miss or mistime words. Review the transcript and correct it before export.
 - After export, review any warnings. The click check now gives the timestamp of the largest sample jump near a mute. Listen there and compare it with the original.
 
-## Download v0.6.0
+## Download v0.6.1
 
 | System | Installer | Archive |
 |---|---|---|
-| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.0/BANCUT-0.6.0-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.0/BANCUT-0.6.0-Windows-x64.zip) |
-| Linux x64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.0/bancut_0.6.0-1_amd64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.0/BANCUT-0.6.0-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.0/BANCUT-0.6.0-Linux.zip) |
-| Linux ARM64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.0/bancut_0.6.0-1_arm64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.0/BANCUT-0.6.0-Linux-arm64.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.0/BANCUT-0.6.0-Linux-arm64.zip) |
+| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.1/BANCUT-0.6.1-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.1/BANCUT-0.6.1-Windows-x64.zip) |
+| Linux x64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.1/bancut_0.6.1-1_amd64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.1/BANCUT-0.6.1-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.1/BANCUT-0.6.1-Linux.zip) |
+| Linux ARM64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.1/bancut_0.6.1-1_arm64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.1/BANCUT-0.6.1-Linux-arm64.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.1/BANCUT-0.6.1-Linux-arm64.zip) |
 
 **First launch requires internet access.** The launcher sets up Python and its dependencies. The first transcription downloads the speech model. The Windows installer is unsigned. Your operating system may warn you or block installation.
 
 ### Windows
 
-- **Installer.** Run `BANCUT-0.6.0-Windows-x64-Setup.exe`, then open **BANCUT** from Start.
+- **Installer.** Run `BANCUT-0.6.1-Windows-x64-Setup.exe`, then open **BANCUT** from Start.
 - **ZIP.** Extract the whole folder to a writable location. Double-click **BANCUT.exe** inside it. Keep the application files together.
 
 Both editions require Microsoft Edge WebView2 Runtime. Setup uses Python 3.12 and downloads missing uv and FFmpeg tools into `.bancut/`. If startup fails, check `.bancut/desktop.log` beside the executable.
@@ -70,7 +74,7 @@ Extract the entire archive into a fresh directory. Open the `BANCUT/` folder and
 **DEB** installs the same folder under `/opt/BANCUT`, resolves dependencies through APT and adds a menu entry. Choose the file matching `dpkg --print-architecture`. On Ubuntu 24.04, run the following in the download directory, then open BANCUT from the applications menu or run `bancut`.
 
 ```sh
-sudo apt install "./bancut_0.6.0-1_$(dpkg --print-architecture).deb"
+sudo apt install "./bancut_0.6.1-1_$(dpkg --print-architecture).deb"
 ```
 
 The desktop launch check runs on x64. ARM64 packages are cross-compiled and checked for matching contents. Native ARM64 startup remains untested.
@@ -106,7 +110,9 @@ For six hours with gradual mute, allow about 5 GB for analysis and the temporary
 
 ## Files and privacy
 
-**Changes in v0.2.1.** The studio opens directly to projects without the Projects or Voices tabs. Wait for active tasks to finish. Both deletion actions ask for confirmation.
+Wait for active tasks to finish before deleting a project or clearing the cache. Both actions ask for confirmation.
+
+In the **Attention** dialog, choose **OK** to proceed. **Cancel** has focus by default. Choose it or press **Esc** to keep everything.
 
 - **Clear Cache** permanently deletes **all projects**, including those hidden by search, and clears cached analysis data. Downloaded models and linked originals stay on disk. This removes imported copies, transcripts, internal renders, reports and job history.
 - The trash button beside a project deletes its files, job history and cache entries. Shared entries stay until the last project using them is deleted. Some older cache entries lack ownership information and may need to be regenerated.
