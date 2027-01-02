@@ -40,6 +40,10 @@ class JobManager:
         # Submitted but unstarted jobs retain their persisted intent for next launch.
         self._executor.shutdown(wait=True, cancel_futures=True)
 
+    def pending_count(self):
+        with self._lock:
+            return len(self._jobs)
+
     def active_for_project(self, project_id: str, job_type: str | None = None) -> bool:
         with self._lock:
             return any(job.project_id == project_id and (job_type is None or job.type == job_type)

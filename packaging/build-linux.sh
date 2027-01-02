@@ -3,7 +3,7 @@
 set -euo pipefail
 version=$(python3 -B -c 'from app import __version__; print(__version__)')
 revision="$version-1"
-install -m 644 scripts/{linux_window.py,start-linux.sh} BANCUT/scripts/
+install -m 644 scripts/{linux_window.py,start-linux.sh,requirements-gtk.txt} BANCUT/scripts/
 bash -n BANCUT/scripts/start-linux.sh
 for arch in amd64 arm64; do
   case "$arch" in
@@ -16,6 +16,7 @@ for arch in amd64 arm64; do
   mkdir -p "$deb"/{DEBIAN,opt,usr/bin,usr/share/applications}
   cp -R BANCUT "$app"
   "$cc" -Wall -Wextra -Werror -O2 -no-pie -s packaging/linux.c -o "$app/BANCUT"
+  python3 -B -m scripts.release_guard --folder "$app" --platform linux
   readelf -h "$app/BANCUT" | grep -i "$machine"
   ln -s /opt/BANCUT/BANCUT "$deb/usr/bin/bancut"
   install -m 644 packaging/bancut.desktop "$deb/usr/share/applications/"

@@ -14,7 +14,7 @@ from helpers import upload_project, wait_job
 
 @pytest.fixture
 def local_client():
-    with TestClient(main.app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000)) as client:
+    with TestClient(main.app, headers=main.app.state.session.headers(), base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000)) as client:
         yield client
 
 

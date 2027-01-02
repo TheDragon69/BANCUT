@@ -45,6 +45,13 @@ def ffmpeg(args, timeout=None, **options):
 
 def _run_ffmpeg(args: list[str], timeout: float | None = None, *, monitor=None, blocks=None,
            check=True) -> subprocess.CompletedProcess:
+    # Restrict each demuxer separately. Only the generated gain stream needs a pipe.
+    filtered = []
+    for i, arg in enumerate(args):
+        if arg == "-i":
+            filtered.extend(["-protocol_whitelist", "pipe" if args[i + 1] == "pipe:0" else "file"])
+        filtered.append(arg)
+    args = filtered
     command = [config.FFMPEG, "-hide_banner", "-nostdin", "-y"]
     if monitor is None and blocks is None:
         return run([*command, *args], timeout=timeout, check=check)
@@ -123,7 +130,7 @@ def _run_ffmpeg(args: list[str], timeout: float | None = None, *, monitor=None, 
 
 
 def ffprobe(args: list[str]) -> subprocess.CompletedProcess:
-    return run([config.FFPROBE, "-v", "error", *args], timeout=60)
+    return run([config.FFPROBE, "-v", "error", "-protocol_whitelist", "file", *args], timeout=60)
 
 
 def _fraction(value: str | None) -> float | None:

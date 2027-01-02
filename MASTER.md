@@ -1,8 +1,8 @@
 # BANCUT project handbook
 
-[English guide](README.md) · [Руководство на русском](README.ru.md) · [Release v0.6.1](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.1)
+[English guide](README.md) · [Руководство на русском](README.ru.md) · [Release v0.6.2](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.2)
 
-**Reviewed 2027-01-02** for BANCUT v0.6.1. This is the single record of product decisions, implementation status, engineering reference, measurements, roadmap and change history.
+**Reviewed 2027-01-02** for BANCUT v0.6.2. This is the single record of product decisions, implementation status, engineering reference, measurements, roadmap and change history.
 
 [Current scope](#current-scope) · [Publishing](#publishing-a-github-release) · [Pipeline](#pipeline) · [Render contract](#render-contract) · [Configuration](#configuration) · [API](#api-overview) · [Source map](#project-layout) · [Verification](#verification) · [Roadmap](#roadmap) · [History](#change-history)
 
@@ -11,6 +11,8 @@
 BANCUT is a local video editor. Version 0.3.0 opens a desktop window. Published v0.2.1 packages still open a browser. It identifies Russian and English profanity in a video, edits the soundtrack at detected times and produces a video plus separate captions and quality reports. The studio offers one final clean export. The API also supports existing editing and original-audio workflows.
 
 **Version 0.5.0** adds resumable imports, linked originals, optional 540p previews, searchable cues, a persistent queue, RF64 audio, faster mutes and mixed-language recovery. Back up the entire data directory before the [automatic library migration](#jobs-and-storage). The [six-hour audit](https://github.com/TheDragon69/BANCUT/blob/v0.4.0/FIX.md) records the original criteria.
+
+**Source security changes after v0.6.1.** The desktop session, upload limits, installation checks, export privacy and release safeguards described below are absent from the published v0.6.1 packages. Close older instances before starting the updated app. No database or project migration is required. Existing exports retain their metadata. API clients must supply a credential.
 
 **Version 0.6.1.** The [studio](#studio-workflow) now handles deletion confirmations for projects and cache cleanup in English and Russian. Storage and deletion rules are unchanged. No migration or reanalysis is needed from v0.6.0.
 
@@ -35,7 +37,15 @@ Windows x64 uses [BANCUT.exe](BANCUT.exe), a console-free WinForms launcher buil
 
 Linux x64 and ARM64 each have a shared application directory for ZIP, tar.gz and DEB. Keep the extensionless [ELF launcher](packaging/linux.c) named `BANCUT` beside `app/`, `web/dist/`, `scripts/`, `requirements.txt` and the guides. It resolves its own directory, starts `scripts/linux_window.py` with system Python, shows setup progress and invokes `scripts/start-linux.sh` internally. The DEB installs the same tree under `/opt/BANCUT`, links `/usr/bin/bancut` to the executable and registers a [desktop entry](packaging/bancut.desktop). The archives need system dependencies installed separately. Native binaries require architecture-specific DEBs. See the [desktop entry specification](https://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html) and [Debian architecture fields](https://www.debian.org/doc/debian-policy/ch-controlfields.html#architecture). The [Linux setup commands](README.md#linux) install GTK, WebKitGTK 4.1 and GStreamer dependencies. A separate environment based on system Python exposes the distribution's GTK bindings while the API keeps its managed Python 3.12 environment. The Linux window runs as a child process.
 
-Both use pywebview with downloads enabled, loading the bundled React studio after Uvicorn starts on a free loopback port from 8000 through 8009. One desktop process locks each data directory. Close older browser servers manually before switching. In v0.5.0, window closure stops the API, requests a safe stop for active work and leaves queued jobs for restart before releasing the lock. Wait for transfers and jobs before closing. Desktop preferences live under the data directory in `desktop/` and can vary by port. Existing projects and cache paths are unchanged. The local API still has no authentication.
+Both use pywebview with downloads enabled, loading the bundled React studio after Uvicorn starts on a free loopback port from 8000 through 8009. One desktop process locks each data directory. Close older browser servers manually before switching. In v0.5.0, window closure stops the API, requests a safe stop for active work and leaves queued jobs for restart before releasing the lock. Wait for transfers and jobs before closing. Desktop preferences live under the data directory in `desktop/` and can vary by port. Existing projects and cache paths are unchanged. The current source requires a [local session](#local-session-and-files) to access the API.
+
+### Local session and files
+
+[LocalAccess](app/access.py) checks the loopback peer, host and port, browser origin and fetch site before reading the body. Uvicorn ignores proxy headers. The blank connection page and static UI contain no project data. The window opens `/connect`, then sends a fresh random bearer credential to `POST /api/session`. The Linux window receives the credential over standard input. The server issues a per-launch HttpOnly, SameSite=Strict cookie for `/api` with a port-specific name. UI requests, playback, downloads and the schema require authentication. URLs carry only a cache nonce. Framing is disabled, scripts are restricted to the same origin and private replies request no storage. This protects the local service within a single-user desktop. It provides no isolation from a compromised OS account.
+
+Keep the application, library, linked media and backups in private locations. The Windows launcher drops inherited permissions on the default tools and library directories and grants the current user, SYSTEM and administrators access. Check explicit grants, existing protected directories and custom paths separately. The Linux launcher uses a private data root and `umask 077`. The database, WebView profile, diagnostic logs, cached media and project files remain unencrypted. Never distribute a used application directory.
+
+The launchers verify hashed Python requirements, disable Hub telemetry and keep the default small model at a fixed upstream revision. Windows checks the pinned FFmpeg 9.1 archive when a download is needed. Keep preinstalled tools and custom models up to date. Regenerate and review all affected dependency locks with `uv pip compile --generate-hashes`, check platform resolution and retest clean installs on dependency updates. FFmpeg and ffprobe allow file input for local media and a separate pipe for generated gain samples. Decoding still runs with the user's permissions.
 
 **Windows import fix in v0.4.0.** The WinForms `before_show` event registers a WebView2 initialization callback after pywebview 6.2.1 registers its own callback. Remove the wildcard request filter because intercepting file POSTs can cause a whole-file allocation in the browser process. BANCUT uses no request interception. Keep this order when updating pywebview and run the Windows desktop smoke check with `BANCUT_DESKTOP_SMOKE=1`. The check fails if requests still reach the interception hook. Version 0.4.0 sent the File directly via XMLHttpRequest. Version 0.5.0 sends bounded chunks and validates the copy. The player displays buffering status and offers Retry on errors.
 
@@ -49,6 +59,22 @@ The [v0.2.0 tag](https://github.com/TheDragon69/BANCUT/tree/v0.2.0) includes the
 
 ## Publishing a GitHub release
 
+### Windows publisher
+
+Use the source checkout on `main` with Git for Windows, access to push to `TheDragon69/BANCUT` including workflow updates, Node.js and the [development dependencies](README.md#development). Run BANCUT once to set up its Python environment. Close it before publishing. The local push uses Git's configured credentials. GitHub Actions needs permission to write repository contents in the publication job. No local GitHub CLI or token file is required.
+
+1. Keep [info.md](info.md) in UTF-8. Only the owner sets `Version:` to three numbers separated by dots, without a `v` prefix. For each BANCUT change update the Russian and English lists together. Write one short `- ` bullet per change. Replace the previous release’s bullets on the first new product change. Leave the guide links last. Workflow and documentation edits alone do not belong in the lists.
+2. Review `git status --short` and `git diff`. Leave the index empty. Use the owner's GitHub noreply identity for both author and committer. Keep private notes outside the checkout. The publisher includes tracked changes and eligible new files only if the resulting tree matches [the file list](scripts/release-files.txt) plus one generated CSS and one JS bundle. Review the list whenever files change. Run `Publish.bat --check` to validate the input against local refs and preview the notes offline.
+3. Double-click [Publish.bat](Publish.bat) once. It checks origin and the version, updates the application, npm, installer, handbook and guide versions, then rebuilds and tests locally. It commits and pushes only after checks pass. A failed build leaves edits available for review. Retry with the same version after fixing the problem. A failed push can be retried from the clean release commit.
+4. Follow [Build BANCUT packages](https://github.com/TheDragon69/BANCUT/actions/workflows/packages.yml). A push to `main` with the exact subject `Публикация BANCUT X.Y.Z / Publish BANCUT X.Y.Z` requests publication. Manual workflow dispatch only builds packages. After both builds pass the publisher reads back the commit, checks the Windows ZIP, creates an annotated tag with a GitHub bot noreply identity, checks the draft, publishes and verifies the notes, latest status, eight URLs and SHA-256 digests. A successful local push alone does not confirm publication.
+5. If a hosted step fails, inspect the run. Retry failed jobs on the same commit for transient failures. The publisher can resume a matching draft with missing uploads. It stops on conflicting tags, changed assets, a newer main commit or an existing public release. Record the successful run and checks in this handbook. Use the manual procedure below for recovery.
+
+### Release privacy checks
+
+The [release guard](scripts/release_guard.py) scans file content and paths, limits size and rejects unexpected links, personal addresses, common credentials and local path patterns. The publisher checks the working copy, the exact staged Git tree and the final commit, including a retry. The release commit must directly follow the remote main branch. Treat every committed line as public from the moment of push, including comments, the handbook, guides, generated assets and `info.md`. Review diffs manually because pattern checks can miss sensitive data.
+
+CI pins Actions by commit. Read-only builds compare application folders with the expected contents, check the installed Windows app and compare Linux package trees. The handbook and publishing tools stay in Git and are excluded from new app downloads. Only the automatic publication job receives write and attestation permissions. It requests GitHub artifact attestations for the eight packages. Windows code signing still requires a trusted certificate. Repository rules block force pushes and deletion on main and release branches and protect existing version tags. Secret scanning, push protection and dependency alerts are enabled. Keep the GitHub account email private and use the repository noreply identity on every clone.
+
 ### Permanent language and encoding rules
 
 Every commit, including a merge, revert, hotfix or documentation change, must have Russian and English on the same first line. Separate the translations with ` / `. Translate any body as well. Use UTF-8 without a BOM. Never pipe a localized message through a shell with an unknown code page. In PowerShell, save text using `[IO.File]::WriteAllText($path, $text, [Text.UTF8Encoding]::new($false))`. Use a UTF-8 editor or a file for release notes. Read the stored text back from GitHub after each push and after publication.
@@ -57,7 +83,7 @@ Every commit, including a merge, revert, hotfix or documentation change, must ha
 
 ### Release page format
 
-Follow [v0.2.0](https://github.com/TheDragon69/BANCUT/releases/tag/v0.2.0). The title is exactly `BANCUT X.Y.Z`. The tag keeps its `v` prefix. Start with `## Что нового в BANCUT X.Y.Z`, then use `## What’s new` for the English section. Give each section the same short feature bullets and upgrade guidance. End with exactly one line linking the Russian and English manuals, in that order. Use the tag for a new release if it contains both current guides. If they were corrected later, use the full commit SHA containing the revised guides.
+The title is exactly `BANCUT X.Y.Z`. The tag keeps its `v` prefix. Start with `## Что нового в BANCUT X.Y.Z`, then use `## What’s New` for the English section. Include only the matching short product changes from `info.md`. Keep installation, migration, test results and limitations in the guides and handbook. End with exactly one line linking the Russian and English manuals, in that order. Use the tag for a new release if it contains both current guides. If they were corrected later, use the full commit SHA containing the revised guides.
 
 ```text
 [Русская инструкция](https://github.com/TheDragon69/BANCUT/blob/REF/README.ru.md) | [English guide](https://github.com/TheDragon69/BANCUT/blob/REF/README.md)
@@ -65,7 +91,7 @@ Follow [v0.2.0](https://github.com/TheDragon69/BANCUT/releases/tag/v0.2.0). The 
 
 Replace both occurrences of REF. Verify both files at that revision. Keep generated notes, comparison links and build links out of the footer.
 
-### 1. Prepare the version
+### 1. Prepare the version manually
 
 Use a clean checkout, Git, GitHub CLI with repository and Actions access, Python 3.12 with the project dependencies, FFmpeg and supported Node.js. Examples below use Bash in the repository root. Set `version` to the intended new version. Run commands in order and stop on any error or unexpected output. Keep the existing repository visibility.
 
@@ -87,8 +113,8 @@ gh release list --repo "$repo" --limit 30
 Check for an existing tag, draft or release before creating a new one. Preserve published tags. Update all version locations together.
 
 - Set `app/__init__.py`, `web/package.json` and the two project version fields in `web/package-lock.json`. From `web/`, `npm version "$version" --no-git-tag-version` updates the npm files.
-- Update `AppVersion` and `OutputBaseFilename` in `packaging/setup.iss`. In `.github/workflows/packages.yml` update the tag trigger, Windows ZIP filename and installed version assertion. [Linux packaging](packaging/build-linux.sh) reads the Python version. Start Debian revisions at `-1` for each upstream version and increment for subsequent Debian packaging changes.
-- Update this handbook, both guides, the download table, commands, migration notes and limitations. Prepare bilingual release notes in `$work/notes.md`, Russian first and English second. Include changes, installation, first-run downloads, upgrade steps, checks and known limits. Keep draft URLs out of public announcements until the release is live.
+- Update `AppVersion` and `OutputBaseFilename` in `packaging/setup.iss`. Windows ZIP packaging, the installer assertion and [Linux packaging](packaging/build-linux.sh) read the Python version. Start Debian revisions at `-1` for each upstream version and increment for subsequent Debian packaging changes.
+- Update this handbook, both guides, the download table, commands, migration notes and limitations. Prepare bilingual release notes in `$work/notes.md` from the owner-approved `info.md` using the format above.
 
 ### 2. Check, commit and build
 
@@ -110,13 +136,14 @@ git diff --cached --check
 printf 'Выпуск BANCUT %s / Release BANCUT %s\n' "$version" "$version" > "$work/commit.txt"
 git commit -F "$work/commit.txt"
 sha=$(git rev-parse HEAD)
-git push origin main
+python -B -m scripts.release_guard --commit "$sha"
+git push --no-follow-tags origin "$sha:refs/heads/main"
 gh api "repos/$repo/commits/$sha" --jq .commit.message
 gh workflow run packages.yml --repo "$repo" --ref main
 gh run list --repo "$repo" --workflow packages.yml --commit "$sha" --event workflow_dispatch
 ```
 
-Set `run` to the displayed run ID for this commit. Check both platforms. Fix failures in a bilingual commit and repeat from verification. The workflow builds artifacts only. Pushing the configured version tag also starts a build. Use one verified run for all uploaded files.
+Set `run` to the displayed run ID for this commit. Check both platforms. Fix failures in a bilingual commit and repeat from verification. Manual dispatch builds artifacts only. Use one verified run for all uploaded files.
 
 ```bash
 gh run watch "$run" --repo "$repo" --exit-status
@@ -233,6 +260,8 @@ Per-key locks share extraction, waveform, ASR and detection work. Waveform prepa
 
 ## Render contract
 
+Source builds after v0.6.1 disable automatic copying of container and stream metadata and source chapters when muxing video. This applies to every video variant. Rotation and codec information may remain in stream side data. Inspect visible and audible content, embedded data, exported subtitles and quality reports separately. No previous file is rewritten.
+
 | Variant | Behavior | Files |
 |---|---|---|
 | `clean` | Studio default. Gradually mute every detected word and ignore manual slots. | Video, SRT, VTT, QC JSON/Markdown. API clients can keep the muted stem and mix. |
@@ -277,7 +306,10 @@ Set variables before starting the server. Matching `BANCUT_*` values override le
 |---|---|---|
 | `BANCUT_DATA_DIR` | `<repo>/data` | Root for `app.db`, per-project folders, and caches. Read at import time. |
 | `BANCUT_FFMPEG` / `BANCUT_FFPROBE` | `ffmpeg` / `ffprobe` | Binary names or full paths. |
-| `BANCUT_MAX_UPLOAD_MB` | `0` (v0.1.1), `4096` (v0.1.0) | Maximum uploaded video size in MiB. Zero disables the cap. Does not limit linked originals. |
+| `BANCUT_MAX_UPLOAD_MB` | `65536` | Maximum copied video size in MiB. Zero disables the video cap. Linked originals are exempt. |
+| `BANCUT_MAX_JOBS` | `32` | Maximum outstanding jobs and submissions. Full queues reject new submissions with 429. |
+| `BANCUT_API_TOKEN` | random per launch | For headless clients, set a private random value of at least 32 ASCII letters or digits before startup. The desktop generates its own credential. |
+| `BANCUT_WHISPER_REVISION` | `536b0662742c02347bc0e980a01041f333bce120` for `small` | Override the Hub revision. Choose a trusted revision when switching models. |
 | `BANCUT_WORKERS` | `2` | Upper bound for heavy jobs. |
 | BANCUT_DISK_JOBS | 1 | Concurrent heavy disk jobs, subject to CPU and GPU limits. |
 | BANCUT_MODEL_DIR | data/cache/huggingface | Whisper model root containing the hub folder. Keep overrides outside project and transfer storage. |
@@ -289,7 +321,11 @@ Set variables before starting the server. Matching `BANCUT_*` values override le
 
 ## API overview
 
-Use `/docs` for interactive schemas and `/openapi.json` for the machine-readable specification. `{id}` below denotes a project ID unless the route refers to another resource. FastAPI validation errors return HTTP 422 with a list in `detail`. A blocked approval or preflight failure returns 422 with `detail.message` and an `errors` or `blocking` list.
+Follow [source setup](README.md#run-from-source). Send `Authorization: Bearer <token>` for direct API access. The protected schema is at `GET /api/openapi.json`. Public interactive documentation is disabled. Expect 401 for a missing or expired credential and 403 for disallowed hosts, origins or peers. Keep the server on loopback.
+
+Multipart project imports and replacement transcripts require `multipart/form-data`. Both limit transcripts to 20 MiB during parsing. Copies also check available storage, including temporary space for multipart files. Raw video requests follow the configured video limit. Transfer chunks are limited to 8 MiB and ordinary JSON requests to 1 MiB. Oversized bodies return 413.
+
+`{id}` below denotes a project ID unless the route refers to another resource. FastAPI validation errors return HTTP 422 with a list in `detail`. A blocked approval or preflight failure returns 422 with `detail.message` and an `errors` or `blocking` list.
 
 | Method & path | Description |
 |---|---|
@@ -328,6 +364,7 @@ Use `/docs` for interactive schemas and `/openapi.json` for the machine-readable
 
 ```text
 app/
+  access.py        Local session, origin checks, security headers and streaming request limits
   main.py          FastAPI app: endpoints, render preflight, static UI mount
   schemas.py       Request models and validators
   models.py        Shared Pydantic domain models (Project, Slot, RenderRecord, QCReport, ...)
@@ -459,7 +496,7 @@ npm run build
 - **Tests** use temporary state, generated media and mocked ASR paths. They cover uploads, transcripts, detection, planning, cache sharing, checkpoints, packet gaps, preflight, destinations, caption rewriting, downloads and rendering.
 - **Smoke** exercises the in-process HTTP API with an 8-second H.264/AAC clip and supplied bilingual SRT. It configures edits, renders all three variants and checks captions, outputs and status. Passing this test does not require every QC check to pass.
 - **Benchmark** uploads the same clip and supplied subtitles into fresh projects. The first run uses an empty cache by default. Later runs reuse it. Compare p50/p95, cache hits, and warnings. Both scripts accept `--quality`, `--video`, `--keep` and `--data-dir`. They create temporary data by default. Benchmark also accepts `--duration`, `--json` and `--out file.json`. A custom video still uses demo subtitle material.
-- **Interface** uses `tsc --noEmit` and Vite. Check the served production bundle after UI edits. For development, `npm run dev` runs on port 5173 with `/api` proxied to `127.0.0.1:8000`.
+- **Interface** uses `tsc --noEmit` and Vite. Check the served production bundle after UI edits. For UI-only development, `npm run dev` listens on `127.0.0.1:5173` without CORS or an API proxy. Test integrated changes with the rebuilt desktop bundle.
 
 ### Historical results on 2026-12-30
 
@@ -494,7 +531,7 @@ The original phases overlap. Core editing and local product features shipped bef
 | 0. Evaluation and rights | Synthetic fixtures exist. | Assemble 100 authorized RU/EN clips spanning formats, accents, noise, music and overlap. Label words and timings. Document permissions, retention, cost and evaluation criteria. |
 | 1. Core workflow | The local API and studio cover editing. Source adds deletion with cache tracking and a full library reset. v0.2.0 puts clean export beside the preview and adds waveform scrubbing. Version 0.1.1 adds long imports and windowed ASR. | Check keyboard and dense marker navigation across browsers. Run the corpus and a six-hour recording with real bilingual speech through analysis, correction, export and QC. Measure disk use and missed or repeated words near window boundaries. |
 | 2. Quality and speed | Source groups compatible CUDA requests and meters long muted mixes before choosing normalization. | Compare serial and grouped recognition on labeled RU/EN speech. Check peak levels and listen across different gain and loudness ranges. Validate Linux GPU setup, low-memory fallback, variable frame rates and 4K exports across drivers. |
-| 3. Product delivery | v0.2.1 uses browser launch. v0.3.0 adds desktop windows on Windows and Linux. | Test native ARM64 startup, file manager launch, Save As, cancel, overwrite protection, upgrades and removal on clean desktops. Assess Windows installer signing. |
+| 3. Product delivery | v0.2.1 uses browser launch. v0.3.0 adds desktop windows on Windows and Linux. | Test native ARM64 startup, file manager launch, Save As, cancel, overwrite protection, upgrades and removal on clean desktops. Verify hosted build attestations and sign Windows binaries when a trusted code-signing certificate is available. Recheck dependency locks, model revisions and media decoders regularly. |
 | 4. Ongoing tuning | The v0.6.0 timeline benchmark isolates detection, planning, caption generation, repeated search and waveform costs. | Compare these timings and peak memory on varied, dense six-hour recordings and on Linux. Track regressions against a fixed corpus and native-speaker ratings. |
 
 Version 0.5.0 implements [audit items 5–12](https://github.com/TheDragon69/BANCUT/blob/v0.4.0/FIX.md). See the [measurements](#verification). Keep the disk limit conservative and beam size at five until a broader labeled corpus demonstrates equivalent timing and recall. Continue testing real six-hour bilingual footage, Linux GPU and desktop playback, cross-volume exports and device disconnects. Check file manager drops, video filters in native dialogs, pause and relink on both desktop backends. Validate dense speech, clicks and final peak levels by listening before setting release budgets.
@@ -510,17 +547,20 @@ Version 0.5.0 implements [audit items 5–12](https://github.com/TheDragon69/BAN
 
 - **Recognition and context.** Evaluate overlapping 10–30 s speech chunks, batching, larger Whisper models and language-specific forced alignment. Compare a context classifier such as XLM-R or ruBERT against the current rules. Use separate RU/EN error sets for homographs, inflections and mixed speech.
 - **Performance.** Profile before moving hot paths to Rust or C++. Compare GPU window limits and memory use on smaller devices. Assess targeted alignment, selective separation, quantization and warm model workers when justified by the measurements.
-- **Deployment.** Live input, external thumbnail scanning, authentication, multi-tenancy, distributed queues, PostgreSQL, object storage, worker scaling, tracing and cost tracking are outside the current desktop implementation. Revisit only with a deployment requirement.
+- **Deployment.** Live input, external thumbnail scanning, user accounts, multi-tenancy, distributed queues, PostgreSQL, object storage, worker scaling, tracing and cost tracking are outside the current desktop implementation. Revisit only with a deployment requirement.
 
 Process authorized material and limit retention of media and transcripts. Review noisy or overlapping speech manually. Model accuracy and moderation outcomes can change. A successful export cannot guarantee platform acceptance.
 
 ## Change history
 
-For each program update, revise the affected sections above and both GitHub guides. Add an entry here with date, version or unreleased status, changes, migration needs, verification and outstanding gaps. Keep previous entries and distinguish released behavior from work in progress.
+For each program update, revise the affected sections above, both GitHub guides and the bilingual changes in [info.md](info.md). Leave the version to the owner. Add an entry here with date, version or unreleased status, changes, migration needs, verification and outstanding gaps. Keep previous entries and distinguish released behavior from work in progress.
 
 | Date | Revision | Change and verification |
 |---|---|---|
-| 2027-01-02 | Privacy maintenance | Replaced personal Git identities with the GitHub private address under a one-time owner exception. The 32 branch commits and eight annotated tags retained their messages and file trees. Commit links now refer to equivalent revisions. Existing clones need to resync. Summarized benchmark details. Verified all 78 asset digests. No package or library migration. Earlier copies and GitHub-managed references may persist. |
+| 2027-01-02 | [v0.6.2 candidate](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.2) | See [changes](README.md) and [package checks](https://github.com/TheDragon69/BANCUT/actions/workflows/packages.yml). |
+| 2027-01-02 | Unreleased · security and privacy | Added private desktop sessions, request and queue limits, restricted media input, export metadata removal, private default folders and verified setup downloads. Hardened the publisher, package contents and workflow permissions. No library migration. Direct API clients need a token. Existing exports and v0.6.1 packages remain unchanged. Rebuilt the UI and Windows launcher. Windows desktop authentication, the headless schema and all 184 tests passed. Three synthetic renders completed with the existing original-audio loudness warning. MP4, MOV and WebM export checks removed the test tags. Verified dependency resolution for Windows x64 and Linux x64 and ARM64, workflow syntax, guide links, the candidate Git tree and a staged Windows ZIP. Secret and package advisory scans returned no findings for the checked tree and local environments. Native Linux, certificate signing and hosted publication remain unverified. |
+| 2027-01-02 | Unreleased · maintainer tools | Added the [Windows publisher](#windows-publisher) and concise bilingual release notes. No studio or data changes. An isolated Windows checkout passed the build, launch, 169 tests, three smoke exports and a push to a local bare remote. Original audio retained its loudness warning. Checked workflow syntax, guide links, Windows ZIP contents and simulated GitHub responses. Live publication and hosted builds remain untested for this workflow. |
+| 2027-01-02 | Privacy maintenance | Replaced personal Git identities with the GitHub private address under a one-time owner exception. The 32 branch commits and eight annotated tags retained their messages and file trees. Commit links now refer to equivalent revisions. Existing clones need to resync. Summarized benchmark details and corrected three release descriptions. Verified all 78 asset URLs and digests. Enabled repository rules for branch and tag protection, secret scanning with push protection and dependency alerts. No package or library migration. Earlier copies and GitHub-managed references may persist. |
 | 2027-01-02 | [v0.6.1 published](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.1) | Published eight [verified downloads](#verification). Upgrade the whole app. No migration from v0.6.0. Native ARM64 startup remains untested. |
 | 2027-01-02 | v0.6.1 | Localized the cache and project deletion dialogs and clarified which files remain. Restart the updated studio. No data migration or API changes. All 155 tests, the production UI build, Windows launcher startup and shutdown, Linux shell syntax and guide checks passed. All three smoke exports completed. Only the original audio triggered a loudness warning. Edge checks with temporary projects covered both languages, library and Settings deletion, filtered cleanup, cancellation, focus return and a long title at 320 px. Native Linux dialogs remain untested. |
 | 2027-01-01 | [v0.6.0 published](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.0) | Verified all eight [packages](#verification). Upgrade the whole app. No migration from v0.5.2. Native ARM64 remains untested. |

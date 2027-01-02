@@ -103,7 +103,7 @@ def main():
         try:
             while not server.started and thread.is_alive():
                 time.sleep(.1)
-            with httpx.Client(base_url=f"http://127.0.0.1:{sock.getsockname()[1]}", timeout=600, trust_env=False) as client:
+            with httpx.Client(headers=app.state.session.headers(), base_url=f"http://127.0.0.1:{sock.getsockname()[1]}", timeout=600, trust_env=False) as client:
                 benchmark(client, args)
         finally:
             stop.set()

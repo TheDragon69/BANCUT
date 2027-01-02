@@ -1,5 +1,8 @@
 import socket
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from app.main import app
 
 import pytest
 
@@ -26,7 +29,11 @@ def test_studio_serves_ui_then_releases_port():
             assert url != "http://127.0.0.1:8000/"
             with urlopen(url, timeout=5) as response:
                 assert b"BANCUT" in response.read()
-            with urlopen(url + "api/projects", timeout=5) as response:
+            with pytest.raises(HTTPError) as error:
+                urlopen(url + "api/projects", timeout=5)
+            assert error.value.code == 401
+            auth = app.state.session.headers()
+            with urlopen(Request(url + "api/projects", headers=auth), timeout=5) as response:
                 assert response.status == 200
         with pytest.raises(OSError):
             socket.create_connection((HOST, int(url.rstrip("/").split(":")[-1])), timeout=1)

@@ -8,8 +8,9 @@ After every program change, compile a fresh `BANCUT.exe` in the project root bef
 
 После каждого изменения программы перед запуском или передачей приложения заново соберите `BANCUT.exe` в корне проекта. Если изменился интерфейс, сначала обновите `web/dist` командой `npm.cmd --prefix web run build`. Затем выполните `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1` и проверьте запуск нового файла.
 
-For every program update, update these three files in the same change.
+For every program update, update these four files in the same change.
 
+- [info.md](info.md) is the next release description. The owner alone sets `Version:`. Never fill, clear or change that line. For every actual product change, including design, additions, removals, fixes, performance and security, add or revise matching short Russian and English bullets under `## Что нового` and `## What’s New`. On the first product change after publication replace the published bullets. Otherwise keep all pending changes, combining related items. Describe only what changed for the user. Omit development workflow, collaboration, documentation-only edits, tests, installation, implementation details and plans. Keep the two guide links together on the last line, Russian first. Use [Publish.bat](Publish.bat) only when explicitly asked to publish.
 - [MASTER.md](MASTER.md) is the single project record. Revise affected behavior, implementation status, decisions and roadmap. Add a dated history entry covering changes, migration needs, checks run and remaining limitations.
 - [README.md](README.md) and [README.ru.md](README.ru.md) are the English and Russian GitHub guides. Keep installation, usage, limitations, links and release information equivalent. For internal changes, include a short accurate update in both guides without implying a new release.
 

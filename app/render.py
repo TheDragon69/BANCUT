@@ -286,7 +286,9 @@ def _render_edited(
     args += ["-map", "0:V:0", "-map", "[mix_a]", *encode, *audio_codec, "-max_muxing_queue_size", "4096"]
     if container in ("mp4", "mov"):
         args += ["-movflags", "+faststart"]
-    args += [str(video_out)]
+    # Do not copy creator, location, comments or chapter titles into a shared video.
+    # Rotation and color properties remain part of the selected video stream.
+    args += ["-map_metadata", "-1", "-map_metadata:s", "-1", "-map_chapters", "-1", str(video_out)]
     pcm = ["-c:a", "pcm_s16le", "-rf64", "auto"]
     if stem_orig_out:
         args += ["-map", "[orig_stem]", *pcm, str(stem_orig_out)]
@@ -329,7 +331,9 @@ def _render_adult(project: Project, container: Container, render_dir: Path, prog
             "-max_muxing_queue_size", "4096"]
     if container in ("mp4", "mov"):
         args += ["-movflags", "+faststart"]
-    args += [str(video_out)]
+    # Do not copy creator, location, comments or chapter titles into a shared video.
+    # Rotation and color properties remain part of the selected video stream.
+    args += ["-map_metadata", "-1", "-map_metadata:s", "-1", "-map_chapters", "-1", str(video_out)]
     ffmpeg.ffmpeg(args, monitor=lambda t: progress(min(1, t / max(.01, media.duration)),
                                                   "Copying original streams for adult master"))
     if not video_out.exists():

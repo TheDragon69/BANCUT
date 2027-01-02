@@ -1,11 +1,11 @@
 [Setup]
 AppName=BANCUT
-AppVersion=0.6.1
+AppVersion=0.6.2
 DefaultDirName={localappdata}\Programs\BANCUT
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 OutputDir=..\out
-OutputBaseFilename=BANCUT-0.6.1-Windows-x64-Setup
+OutputBaseFilename=BANCUT-0.6.2-Windows-x64-Setup
 SetupIconFile=..\scripts\bancut.ico
 UninstallDisplayIcon={app}\BANCUT.exe
 [InstallDelete]

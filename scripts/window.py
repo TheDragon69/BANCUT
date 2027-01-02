@@ -2,6 +2,7 @@
 import os
 import re
 import sys
+import threading
 import uuid
 from pathlib import Path
 
@@ -53,14 +54,18 @@ def _enable_drops(window, url, drop_dir):
     window.run_js("document.documentElement.dataset.desktopDrop = 'true'")
 
 
-def show(url, profile, drop_dir):
+def show(url, profile, drop_dir, token):
     # A persistent WebView profile can reuse an old index from the same local port.
     # Refresh the entry page while keeping the content-hashed assets cacheable.
-    url = f"{url}?launch={uuid.uuid4().hex}"
+    nonce = uuid.uuid4().hex
+    connect = f"{url}connect?launch={nonce}"
+    url = f"{url}?launch={nonce}"
+    if not re.fullmatch("[a-f0-9]{64}", token):
+        raise RuntimeError("Missing desktop session.")
     windows = sys.platform == "win32"
     webview.settings["ALLOW_DOWNLOADS"] = True
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
-    window = webview.create_window("BANCUT", url, width=1280, height=820,
+    window = webview.create_window("BANCUT", connect, width=1280, height=820,
                                    min_size=(720, 480), background_color="#151517")
     if windows:
         window.events.before_show += _stream_webview_uploads
@@ -78,13 +83,29 @@ def show(url, profile, drop_dir):
     smoke = os.environ.get("BANCUT_DESKTOP_SMOKE") == "1"
     loaded = False
 
+    started = False
+
     def on_load():
-        nonlocal loaded
+        nonlocal loaded, started
+        if not started and window.get_current_url() == connect:
+            started = True
+            # A blank, same-origin page exchanges the native secret for an HttpOnly
+            # session cookie before the UI, video player or downloads issue requests.
+            window.run_js(
+                "fetch('/api/session',{method:'POST',headers:{Authorization:'Bearer " + token + "'}})"
+                ".then(r=>{if(!r.ok)throw Error();location.replace('/?launch=" + nonce + "')})"
+                ".catch(()=>{document.body.textContent='BANCUT session failed. Restart BANCUT.'})"
+            )
+            return
         try:
             if window.get_current_url() == url:
                 _enable_drops(window, url, drop_dir)
                 if smoke:
-                    loaded = bool(window.evaluate_js("document.querySelector('#root button#import-video') !== null"))
+                    authorized = threading.Event()
+                    window.evaluate_js("fetch('/api/projects').then(r=>r.ok)",
+                                       lambda ok: authorized.set() if ok is True else None)
+                    loaded = authorized.wait(5) and bool(window.evaluate_js(
+                        "document.querySelector('#root button#import-video') !== null"))
         finally:
             if smoke:
                 window.destroy()
@@ -103,4 +124,4 @@ def show(url, profile, drop_dir):
 
 
 if __name__ == "__main__":
-    show(*sys.argv[1:])
+    show(*sys.argv[1:], sys.stdin.buffer.read(64).decode("ascii"))

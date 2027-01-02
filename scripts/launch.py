@@ -12,6 +12,7 @@ from contextlib import contextmanager
 import uvicorn
 
 from app import config
+from app.access import Session
 
 HOST = "127.0.0.1"
 
@@ -44,7 +45,10 @@ def studio():
                 continue
         else:
             raise RuntimeError("Ports 8000-8009 are busy.")
-        server = uvicorn.Server(uvicorn.Config("app.main:app", host=HOST, port=port, access_log=False))
+        from app.main import app
+        app.state.session = Session(os.environ.get("BANCUT_API_TOKEN") if os.environ.get("BANCUT_NO_BROWSER") else None)
+        server = uvicorn.Server(uvicorn.Config(app, host=HOST, port=port, access_log=False,
+                                                proxy_headers=False, ws="none"))
 
         def serve() -> None:
             if sys.platform == "win32":
@@ -65,6 +69,7 @@ def studio():
         finally:
             server.should_exit = True
             thread.join()
+            app.state.session = Session()
 
 
 def main():
@@ -83,10 +88,11 @@ def main():
                     threading.Event().wait()
                 elif sys.platform == "linux":
                     # GTK bindings belong to the distribution's Python.
-                    subprocess.run([os.environ["BANCUT_GTK_PYTHON"], "-m", "scripts.window", url, profile, drop_dir], check=True)
+                    subprocess.run([os.environ["BANCUT_GTK_PYTHON"], "-m", "scripts.window", url, profile, drop_dir],
+                                   input=app.state.session.bearer.encode("ascii"), check=True)
                 else:
                     from scripts.window import show
-                    show(url, profile, drop_dir)
+                    show(url, profile, drop_dir, app.state.session.bearer)
         finally:
             manager.shutdown()
 

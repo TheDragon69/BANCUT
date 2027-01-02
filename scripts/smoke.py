@@ -61,7 +61,7 @@ def run(args: argparse.Namespace) -> int:
     from scripts.make_demo_clip import demo_srt, make_clip  # noqa: E402
 
     problems: list[str] = []
-    client = TestClient(main.app)
+    client = TestClient(main.app, headers=main.app.state.session.headers(), base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000))
     t_start = time.time()
 
     try:

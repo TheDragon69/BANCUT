@@ -79,8 +79,11 @@ def _load_model(device: str):
                     raise RuntimeError(f"Cannot load cuBLAS: {exc}") from exc
         supported = ctranslate2.get_supported_compute_types("cuda")
         compute = "float16" if "float16" in supported else "auto"
+    name = asr_model_name()
+    default_revision = "536b0662742c02347bc0e980a01041f333bce120" if name == "small" else None
     model = WhisperModel(
-        asr_model_name(), device=device, compute_type=compute,
+        name, device=device, compute_type=compute,
+        revision=setting("WHISPER_REVISION", default_revision),
         download_root=str(MODEL_DIR / "hub"),
     )
     _log.info("Whisper loaded on %s (%s)", model.model.device, model.model.compute_type)

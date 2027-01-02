@@ -83,5 +83,5 @@ def _isolated_state():
 
 @pytest.fixture
 def client():
-    with TestClient(main.app) as test_client:
+    with TestClient(main.app, headers=main.app.state.session.headers(), base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000)) as test_client:
         yield test_client

@@ -1,14 +1,21 @@
 # BANCUT
 
-**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.1) · [Project handbook](MASTER.md)
+**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.2) · [Project handbook](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md)
 
 BANCUT is a local video editor that detects profanity in Russian and English speech. It transcribes a video and marks words on a timeline. By default, it fades those words to silence and removes them from the exported subtitles.
 
 You get one video and separate SRT and WebVTT subtitles. By default, FFmpeg copies the picture without re-encoding it. BANCUT adds no watermark or overlays. Graphics already in the video stay visible.
 
-**BANCUT 0.6.1 opens in its own window.** Choose [Windows](#windows) or [Linux](#linux) to get started. Once the studio opens, [clean your first video](#clean-your-first-video).
+**BANCUT 0.6.2 opens in its own window.** Choose [Windows](#windows) or [Linux](#linux) to get started. Once the studio opens, [clean your first video](#clean-your-first-video).
 
-### What’s new in 0.6.1
+### What’s new in 0.6.2
+
+- Each launch starts a private session for access to projects and videos.
+- Video exports drop source tags, including author and location, along with chapters.
+- BANCUT restricts access to its local folders and opens media in FFmpeg with network protocols disabled.
+- Limits on API copies, transcript uploads and queued jobs reduce the risk of running out of disk space or memory.
+
+### Changes in 0.6.1
 
 **Before upgrading**, close BANCUT and back up the [data directory](#files-and-privacy). No migration is needed from v0.5.0 through v0.6.0. Older libraries are converted automatically. Restore your backup before returning to v0.4.0.
 
@@ -44,19 +51,19 @@ Existing projects and saved exports stay as they are. Finish any paused file cop
 - Re-run automatic analysis to check for missed language changes at the ends of speech sections. Older automatic checkpoints may restart. Recognition can still miss or mistime words. Review the transcript and correct it before export.
 - After export, review any warnings. The click check now gives the timestamp of the largest sample jump near a mute. Listen there and compare it with the original.
 
-## Download v0.6.1
+## Download v0.6.2
 
 | System | Installer | Archive |
 |---|---|---|
-| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.1/BANCUT-0.6.1-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.1/BANCUT-0.6.1-Windows-x64.zip) |
-| Linux x64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.1/bancut_0.6.1-1_amd64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.1/BANCUT-0.6.1-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.1/BANCUT-0.6.1-Linux.zip) |
-| Linux ARM64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.1/bancut_0.6.1-1_arm64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.1/BANCUT-0.6.1-Linux-arm64.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.1/BANCUT-0.6.1-Linux-arm64.zip) |
+| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/BANCUT-0.6.2-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/BANCUT-0.6.2-Windows-x64.zip) |
+| Linux x64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/bancut_0.6.2-1_amd64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/BANCUT-0.6.2-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/BANCUT-0.6.2-Linux.zip) |
+| Linux ARM64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/bancut_0.6.2-1_arm64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/BANCUT-0.6.2-Linux-arm64.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/BANCUT-0.6.2-Linux-arm64.zip) |
 
 **First launch requires internet access.** The launcher sets up Python and its dependencies. The first transcription downloads the speech model. The Windows installer is unsigned. Your operating system may warn you or block installation.
 
 ### Windows
 
-- **Installer.** Run `BANCUT-0.6.1-Windows-x64-Setup.exe`, then open **BANCUT** from Start.
+- **Installer.** Run `BANCUT-0.6.2-Windows-x64-Setup.exe`, then open **BANCUT** from Start.
 - **ZIP.** Extract the whole folder to a writable location. Double-click **BANCUT.exe** inside it. Keep the application files together.
 
 Both editions require Microsoft Edge WebView2 Runtime. Setup uses Python 3.12 and downloads missing uv and FFmpeg tools into `.bancut/`. If startup fails, check `.bancut/desktop.log` beside the executable.
@@ -74,7 +81,7 @@ Extract the entire archive into a fresh directory. Open the `BANCUT/` folder and
 **DEB** installs the same folder under `/opt/BANCUT`, resolves dependencies through APT and adds a menu entry. Choose the file matching `dpkg --print-architecture`. On Ubuntu 24.04, run the following in the download directory, then open BANCUT from the applications menu or run `bancut`.
 
 ```sh
-sudo apt install "./bancut_0.6.1-1_$(dpkg --print-architecture).deb"
+sudo apt install "./bancut_0.6.2-1_$(dpkg --print-architecture).deb"
 ```
 
 The desktop launch check runs on x64. ARM64 packages are cross-compiled and checked for matching contents. Native ARM64 startup remains untested.
@@ -104,7 +111,7 @@ Use **Pause** during analysis and wait for the paused status before closing. **R
 
 **Older projects.** Run analysis again before exporting an older automatic transcript. This realigns speech and mutes with the video clock and generates waveform detail. Uploaded corrections keep their own timestamps. Review old edits. Bleeps and speech replacements become mutes, manual inserts are inactive, and completed exports remain unchanged. Back up the library before switching if you need the old settings.
 
-Transcription runs in ten-minute sections. The upload limit `BANCUT_MAX_UPLOAD_MB` applies only to copies made by v0.5.0 or API clients. Set it to `0` before launch to disable the limit.
+Transcription runs in ten-minute sections. Linking an original has no upload size limit. API copies in source builds after v0.6.1 default to 64 GiB per video. Set `BANCUT_MAX_UPLOAD_MB` in MiB before launch to change this limit, or `0` to disable it. Transcripts are limited to 20 MiB each. The default queue limit is 32 running and pending jobs (`BANCUT_MAX_JOBS`).
 
 For six hours with gradual mute, allow about 5 GB for analysis and the temporary mix, plus space for the exported video. With the v0.5.0 defaults, allow for a project copy and about 9 GB of analysis and audio files. Use drives that support files over 4 GiB. Check the marked words before sharing.
 
@@ -119,15 +126,21 @@ In the **Attention** dialog, choose **OK** to proceed. **Cancel** has focus by d
 - The studio saves the video in your chosen folder. Deleting the project leaves that export intact. Back up any captions, audio and quality reports you need before deleting a project.
 - Windows stores projects in `data/` beside the application. The Linux launcher uses `$XDG_DATA_HOME/bancut/data` or `~/.local/share/bancut/data`. Set `BANCUT_DATA_DIR` before launch to choose another location.
 - Speech recognition runs locally. BANCUT no longer synthesizes speech or sends replacement text to online voices.
-- Use media you have permission to edit. Keep the studio on localhost. It has no user authentication.
+- Use media you have permission to edit. Keep the studio on localhost. Use a private folder for the app, library and backups. These files are unencrypted. Never share a used portable folder. Check logs, captions and reports for personal information before sending them.
+
+**Security changes in source builds after v0.6.1.** The published v0.6.1 downloads lack session protection and can keep source tags in exported video. Close older versions when idle and inspect exports before sharing. The changes below require the updated source. No library migration is needed.
+
+- The desktop window starts a private session automatically. The local service rejects requests from other web origins. Keep other users and untrusted software out of your operating system account.
+- The launchers restrict default storage permissions and disable Hugging Face Hub telemetry. Check the permissions of existing folders and any storage location you choose yourself. Setup verifies Python package hashes and pins the default speech model revision. Downloads still need internet access.
+- FFmpeg opens media with network protocols disabled. Keep your media tools updated and use trusted files. New video exports omit source container and stream tags, including location and author, and drop chapters. Review the picture, sound, subtitles and any embedded information separately. Originals and existing exports stay unchanged.
 
 ### GPU transcription and rendering
 
-After current jobs finish, restart BANCUT. BANCUT tries NVIDIA CUDA for speech recognition and falls back to CPU if unavailable. On Windows, the launcher installs cuBLAS in its private environment when it detects a CUDA device. For manual Windows setup, run `python -m pip install nvidia-cublas-cu12` in the same environment. On Linux, make the [GPU libraries](https://github.com/SYSTRAN/faster-whisper#gpu) available before starting Python.
+After current jobs finish, restart BANCUT. BANCUT tries NVIDIA CUDA for speech recognition and falls back to CPU if unavailable. On Windows, the launcher installs cuBLAS in its private environment when it detects a CUDA device. For manual Windows setup, run `python -m pip install --require-hashes -r scripts/requirements-cuda.txt` in the same environment. On Linux, make the [GPU libraries](https://github.com/SYSTRAN/faster-whisper#gpu) available before starting Python.
 
 Changing the device keeps existing transcripts. Audio extraction, text filtering, caption formatting and mixing still use the CPU. Set `BANCUT_WHISPER_DEVICE` before launch to `cpu` to skip GPU setup or `cuda` to require CUDA. The default is `auto`.
 
-The studio preserves the original video stream. [API clients](MASTER.md#rendering-performance) can request H.264 conversion with NVENC.
+The studio preserves the original video stream. [API clients](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#rendering-performance) can request H.264 conversion with NVENC.
 
 Identical imports can share recognition and waveform results. The library loads project summaries and fetches detailed quality reports when you open them.
 
@@ -143,7 +156,12 @@ bash scripts/start-linux.sh
 
 Close the window to stop the local service. Wait for imports and exports to finish first. Stop any previous server before opening the same library. Desktop language preferences are separate from the browser. Playback depends on the system codecs.
 
-For API development with Python 3.12, Tkinter and FFmpeg 6+ with ffprobe on PATH, run `python -m pip install -r requirements.txt` in a virtual environment and `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`. The [interactive API](http://127.0.0.1:8000/docs) includes the [render variants](MASTER.md#render-contract).
+**Local API for source builds after v0.6.1.** Use Python 3.12, Tkinter and FFmpeg 6+ with ffprobe on PATH. In a virtual environment run `python -m pip install --require-hashes -r requirements.txt`. Generate a fresh token in the same terminal before starting the API.
+
+- PowerShell — `$env:BANCUT_API_TOKEN = python -c "import secrets; print(secrets.token_hex(32))"`
+- Bash — `export BANCUT_API_TOKEN="$(python -c 'import secrets; print(secrets.token_hex(32))')"`
+
+Run `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers`. Read the token from the environment in your client and send `Authorization: Bearer <token>` on every API request, including `GET /api/openapi.json`. Keep it out of URLs, logs and Git. The desktop launcher handles authentication on its own. See [render variants](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#render-contract).
 
 ### Try a sample
 
@@ -155,6 +173,10 @@ Select `demo.mp4`, then upload `demo.srt` under **Transcript**. The synthetic vi
 
 ### Development
 
+**For maintainers using the Windows source checkout.** `Publish.bat` reads the owner’s version and bilingual changes from `info.md`. Run `Publish.bat --check` to preview. Double-clicking it pushes the release commit and starts [GitHub packaging and publication](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#publishing-a-github-release). This tool is separate from the desktop downloads.
+
+The publisher requires the owner’s GitHub noreply identity, checks the public file list in `scripts/release-files.txt` and scans for private paths, email addresses and common credentials. Review each diff yourself. Everything committed, including comments in `info.md` and the handbook, becomes public on push. Future app packages exclude the handbook and publisher.
+
 The built interface is included in `web/dist`. To rebuild with Node.js 20.19+ or 22.12+, run `npm ci` and `npm run build` in `web/`. From the repository root, run `python -m pytest -q` for the test suite or `python scripts/smoke.py` for a three-variant render check.
 
-See [configuration](MASTER.md#configuration), [API routes](MASTER.md#api-overview), [verification results](MASTER.md#verification), [roadmap](MASTER.md#roadmap) and [change history](MASTER.md#change-history).
+See [configuration](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#configuration), [API routes](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#api-overview), [verification results](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#verification), [roadmap](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#roadmap) and [change history](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md#change-history).

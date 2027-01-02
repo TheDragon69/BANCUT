@@ -5,7 +5,27 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 $tools = Join-Path (Get-Location) '.bancut'
-[IO.Directory]::CreateDirectory($tools) | Out-Null
+# Only manage BANCUT's own folders, never a user-specified location.
+function Initialize-BancutPrivateFolder([string]$Path) {
+    $directory = [IO.Directory]::CreateDirectory($Path)
+    if ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'Use an ordinary private folder for BANCUT data and tools.'
+    }
+    $acl = $directory.GetAccessControl()
+    if ($acl.AreAccessRulesProtected) { return }
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($id in @($sid.Value, 'S-1-5-18', 'S-1-5-32-544')) {
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            [Security.Principal.SecurityIdentifier]::new($id), 'FullControl',
+            'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+    }
+    $directory.SetAccessControl($acl)
+}
+Initialize-BancutPrivateFolder $tools
+if (!$env:BANCUT_DATA_DIR -and !$env:DUBCUT_DATA_DIR) {
+    Initialize-BancutPrivateFolder (Join-Path (Get-Location) 'data')
+}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 function Install-ArchiveTools($url, $sha256, $names) {
@@ -64,7 +84,7 @@ if (!(Test-Path -LiteralPath $python)) {
 }
 
 Write-Host 'Checking Python packages and speech recognition...'
-& $uv pip install --python $python -r requirements.txt
+& $uv pip install --python $python --require-hashes -r requirements.txt
 if ($LASTEXITCODE) { throw 'Could not install the Python packages.' }
 
 $device = $env:BANCUT_WHISPER_DEVICE
@@ -74,7 +94,7 @@ if ($device -ne 'cpu' -and !(Test-Path -LiteralPath $blas)) {
     $gpuCount = & $python -c 'import ctranslate2; print(ctranslate2.get_cuda_device_count())'
     if ($LASTEXITCODE -eq 0 -and [int]$gpuCount -gt 0) {
         Write-Host 'NVIDIA GPU detected. Installing cuBLAS for local speech recognition...'
-        & $uv pip install --python $python nvidia-cublas-cu12
+        & $uv pip install --python $python --require-hashes -r scripts/requirements-cuda.txt
         if ($LASTEXITCODE) {
             Write-Warning 'Could not install cuBLAS. Automatic speech recognition can fall back to CPU.'
         }
@@ -87,8 +107,8 @@ if (!$env:BANCUT_FFMPEG) { $env:BANCUT_FFMPEG = Find-BancutTool 'ffmpeg.exe' }
 if (!$env:BANCUT_FFPROBE) { $env:BANCUT_FFPROBE = Find-BancutTool 'ffprobe.exe' }
 if (!(Test-MediaTool $env:BANCUT_FFMPEG) -or !(Test-MediaTool $env:BANCUT_FFPROBE)) {
     Write-Host 'Downloading FFmpeg and ffprobe...'
-    $url = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
-    $hash = (Invoke-RestMethod -Uri "$url.sha256").Trim().Split(' ')[0]
+    $url = 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip'
+    $hash = 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd'
     Install-ArchiveTools $url $hash @('ffmpeg.exe', 'ffprobe.exe')
     $env:BANCUT_FFMPEG = Join-Path $tools 'ffmpeg.exe'
     $env:BANCUT_FFPROBE = Join-Path $tools 'ffprobe.exe'
@@ -106,5 +126,6 @@ if (!$env:HF_HOME) {
     $env:HF_HOME = Join-Path $data 'cache\huggingface'
 }
 if (!$env:HF_HUB_DOWNLOAD_TIMEOUT) { $env:HF_HUB_DOWNLOAD_TIMEOUT = '120' }
+$env:HF_HUB_DISABLE_TELEMETRY = '1'
 & $python -m scripts.launch
 exit $LASTEXITCODE

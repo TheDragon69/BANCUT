@@ -166,7 +166,7 @@ def test_link_move_modification_and_model_ownership(monkeypatch, tmp_path, demo_
     model = config.CACHE_DIR / "huggingface" / "hub" / "model.bin"
     model.parent.mkdir(exist_ok=True, parents=True)
     model.write_bytes(b"model")
-    with TestClient(main.app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000)) as client:
+    with TestClient(main.app, headers=main.app.state.session.headers(), base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000)) as client:
         assert client.post("/api/projects/link", headers={"origin": "http://evil"}).status_code == 403
         body = client.post("/api/projects/link").json()
         assert wait_job(client, body["job"]["id"])["status"] == "done"
@@ -201,7 +201,7 @@ def test_desktop_drop_and_clean_export_keep_original(monkeypatch, tmp_path, demo
     monkeypatch.setattr(destination, "choose_video", lambda *_: output)
     monkeypatch.setattr(destination, "choose_source", lambda _: None)
     monkeypatch.setattr(asr, "transcribe", lambda *a, **k: {"source": "asr", "cues": [], "words": []})
-    with TestClient(main.app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000)) as client:
+    with TestClient(main.app, headers=main.app.state.session.headers(), base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000)) as client:
         route = "/api/projects/link"
         assert client.post(route).status_code == 204
         assert client.post(route, params={"drop_id": str(original)}).status_code == 422

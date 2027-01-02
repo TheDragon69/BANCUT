@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import anyio
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
-from fastapi.middleware.cors import CORSMiddleware
+from .access import LocalAccess, Session, TRANSCRIPT_LIMIT, UploadRoute
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -37,13 +37,14 @@ from .transcripts import parse_transcript
 # Keep cleanup exclusive through upload, job submission and project updates.
 _storage_lock = threading.Lock()
 _writers = 0
+_submissions = 0
 _cleaning = False
 _editing: set[str] = set()
-_REPLACEMENT_LIMIT = 20 * storage.MiB
+_REPLACEMENT_LIMIT = TRANSCRIPT_LIMIT
 
 
 async def _storage_access(request: Request):
-    global _writers, _cleaning
+    global _writers, _cleaning, _submissions
     path = request.scope["route"].path
     cleanup = request.method == "DELETE" and (path in {"/api/projects/{project_id}", "/api/cache-and-projects"} or "/renders/" in path)
     transfer = path.startswith("/api/transfers")
@@ -53,10 +54,17 @@ async def _storage_access(request: Request):
     origin = request.headers.get("origin")
     if (cleanup or transfer) and origin and origin != f"{request.url.scheme}://{request.url.netloc}":
         raise HTTPException(403, "Use the local studio to delete files.")
+    submitting = request.method == "POST" and (
+        path in {"/api/projects", "/api/projects/video", "/api/projects/link"}
+        or path.endswith(("/finish", "/analyze", "/preview", "/transcript", "/render")))
     pid = request.path_params.get("project_id")
     with _storage_lock:
         if _cleaning or (cleanup and _writers) or pid in _editing:
             raise HTTPException(409, "Storage is busy. Try again after the current operation.")
+        if submitting:
+            if jobs.manager.pending_count() + _submissions >= config.MAX_JOBS:
+                raise HTTPException(429, "The job queue is full. Wait for a job to finish.")
+            _submissions += 1
         if pid:
             _editing.add(pid)
         _writers += 1
@@ -66,18 +74,17 @@ async def _storage_access(request: Request):
     finally:
         with _storage_lock:
             _editing.discard(pid)
+            if submitting:
+                _submissions -= 1
             _writers -= 1
             _cleaning = False
 
 
-app = FastAPI(dependencies=[Depends(_storage_access)], title="BANCUT", version=__version__, description="Local speech cleanup studio")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app = FastAPI(dependencies=[Depends(_storage_access)], title="BANCUT", version=__version__,
+              docs_url=None, redoc_url=None, openapi_url="/api/openapi.json")
+app.state.session = Session(config.setting("API_TOKEN", None))
+app.router.route_class = UploadRoute
+app.add_middleware(LocalAccess)
 app.include_router(transfers.router)
 db.init_db()
 jobs.manager.recover()
@@ -170,10 +177,15 @@ async def _save_upload(upload: Request | UploadFile, dest: Path) -> str:
     try:
         with storage.reserve([(dest.parent, size or 0)]):
             async with await anyio.open_file(dest, "wb") as out:
+                space_check = 0
                 async for chunk in chunks:
                     total += len(chunk)
                     if limit and total > limit:
                         raise too_large
+                    if size is None and total >= space_check:
+                        if shutil.disk_usage(dest.parent).free < len(chunk) + 64 * storage.MiB:
+                            raise storage.SpaceError("Insufficient free space for this upload.")
+                        space_check = total + 16 * storage.MiB
                     if chunk:
                         digest.update(chunk)
                         await out.write(chunk)
@@ -195,10 +207,10 @@ def _store_transcript(file: UploadFile, folder: Path, replace: bool = False) -> 
     filename = file.filename or ""
     if Path(filename).suffix.lower() not in config.ALLOWED_TRANSCRIPT_EXT:
         raise HTTPException(422, "Transcript must be .srt, .vtt or .json.")
-    if replace and file.size is not None and file.size > _REPLACEMENT_LIMIT:
+    if file.size is not None and file.size > _REPLACEMENT_LIMIT:
         raise HTTPException(413, "Transcript is too large.")
-    data = file.file.read(_REPLACEMENT_LIMIT + 1 if replace else -1)
-    if replace and len(data) > _REPLACEMENT_LIMIT:
+    data = file.file.read(_REPLACEMENT_LIMIT + 1)
+    if len(data) > _REPLACEMENT_LIMIT:
         raise HTTPException(413, "Transcript is too large.")
     try:
         parsed = parse_transcript(filename, data)
@@ -922,6 +934,6 @@ else:
     def root() -> dict:
         return {
             "message": "BANCUT API is running. The review UI has not been built yet (cd web && npm install && npm run build).",
-            "docs": "/docs",
+            "schema": "/api/openapi.json",
             "health": "/api/health",
         }
