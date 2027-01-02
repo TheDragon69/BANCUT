@@ -1,14 +1,21 @@
 # BANCUT
 
-**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.2) · [Project handbook](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md)
+**English** · [Русский](README.ru.md) · [Downloads](https://github.com/TheDragon69/BANCUT/releases/tag/v0.7.0) · [Project handbook](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md)
 
 BANCUT is a local video editor that detects profanity in Russian and English speech. It transcribes a video and marks words on a timeline. By default, it fades those words to silence and removes them from the exported subtitles.
 
 You get one video and separate SRT and WebVTT subtitles. By default, FFmpeg copies the picture without re-encoding it. BANCUT adds no watermark or overlays. Graphics already in the video stay visible.
 
-**BANCUT 0.6.2 opens in its own window.** Choose [Windows](#windows) or [Linux](#linux) to get started. Once the studio opens, [clean your first video](#clean-your-first-video).
+**BANCUT 0.7.0 opens in its own window.** Choose [Windows](#windows) or [Linux](#linux) to get started. Once the studio opens, [clean your first video](#clean-your-first-video).
 
-### What’s new in 0.6.2
+### What’s new in 0.7.0
+
+- Each launch starts a private session for access to projects and videos.
+- Video exports drop source tags, including author and location, along with chapters.
+- BANCUT restricts access to its local folders and opens media in FFmpeg with network protocols disabled.
+- Limits on API copies, transcript uploads and queued jobs reduce the risk of running out of disk space or memory.
+
+### Changes in 0.6.2
 
 - Each launch starts a private session for access to projects and videos.
 - Video exports drop source tags, including author and location, along with chapters.
@@ -51,19 +58,19 @@ Existing projects and saved exports stay as they are. Finish any paused file cop
 - Re-run automatic analysis to check for missed language changes at the ends of speech sections. Older automatic checkpoints may restart. Recognition can still miss or mistime words. Review the transcript and correct it before export.
 - After export, review any warnings. The click check now gives the timestamp of the largest sample jump near a mute. Listen there and compare it with the original.
 
-## Download v0.6.2
+## Download v0.7.0
 
 | System | Installer | Archive |
 |---|---|---|
-| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/BANCUT-0.6.2-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/BANCUT-0.6.2-Windows-x64.zip) |
-| Linux x64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/bancut_0.6.2-1_amd64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/BANCUT-0.6.2-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/BANCUT-0.6.2-Linux.zip) |
-| Linux ARM64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/bancut_0.6.2-1_arm64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/BANCUT-0.6.2-Linux-arm64.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/BANCUT-0.6.2-Linux-arm64.zip) |
+| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.7.0/BANCUT-0.7.0-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.7.0/BANCUT-0.7.0-Windows-x64.zip) |
+| Linux x64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.7.0/bancut_0.7.0-1_amd64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.7.0/BANCUT-0.7.0-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.7.0/BANCUT-0.7.0-Linux.zip) |
+| Linux ARM64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.7.0/bancut_0.7.0-1_arm64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.7.0/BANCUT-0.7.0-Linux-arm64.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.7.0/BANCUT-0.7.0-Linux-arm64.zip) |
 
 **First launch requires internet access.** The launcher sets up Python and its dependencies. The first transcription downloads the speech model. The Windows installer is unsigned. Your operating system may warn you or block installation.
 
 ### Windows
 
-- **Installer.** Run `BANCUT-0.6.2-Windows-x64-Setup.exe`, then open **BANCUT** from Start.
+- **Installer.** Run `BANCUT-0.7.0-Windows-x64-Setup.exe`, then open **BANCUT** from Start.
 - **ZIP.** Extract the whole folder to a writable location. Double-click **BANCUT.exe** inside it. Keep the application files together.
 
 Both editions require Microsoft Edge WebView2 Runtime. Setup uses Python 3.12 and downloads missing uv and FFmpeg tools into `.bancut/`. If startup fails, check `.bancut/desktop.log` beside the executable.
@@ -81,7 +88,7 @@ Extract the entire archive into a fresh directory. Open the `BANCUT/` folder and
 **DEB** installs the same folder under `/opt/BANCUT`, resolves dependencies through APT and adds a menu entry. Choose the file matching `dpkg --print-architecture`. On Ubuntu 24.04, run the following in the download directory, then open BANCUT from the applications menu or run `bancut`.
 
 ```sh
-sudo apt install "./bancut_0.6.2-1_$(dpkg --print-architecture).deb"
+sudo apt install "./bancut_0.7.0-1_$(dpkg --print-architecture).deb"
 ```
 
 The desktop launch check runs on x64. ARM64 packages are cross-compiled and checked for matching contents. Native ARM64 startup remains untested.

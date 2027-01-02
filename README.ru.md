@@ -1,14 +1,21 @@
 # BANCUT
 
-[English](README.md) · **Русский** · [Скачать](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.2) · [Документация проекта](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md)
+[English](README.md) · **Русский** · [Скачать](https://github.com/TheDragon69/BANCUT/releases/tag/v0.7.0) · [Документация проекта](https://github.com/TheDragon69/BANCUT/blob/main/MASTER.md)
 
 BANCUT помогает убрать ненормативную лексику из видео на русском и английском языках. Студия работает на вашем компьютере. Она распознаёт речь и отмечает найденные слова на шкале времени. По умолчанию звук на этих участках плавно затихает, а сами слова исчезают из субтитров.
 
 На выходе вы получаете один видеофайл и отдельные субтитры в форматах SRT и WebVTT. По умолчанию FFmpeg копирует видеопоток без перекодирования. BANCUT не добавляет водяных знаков или другой графики. Все надписи и изображения, которые уже есть в кадре, сохраняются.
 
-**BANCUT 0.6.2 открывается в отдельном окне.** Выберите инструкцию для [Windows](#windows) или [Linux](#linux). После запуска перейдите к разделу «[Первое видео](#как-обработать-первое-видео)».
+**BANCUT 0.7.0 открывается в отдельном окне.** Выберите инструкцию для [Windows](#windows) или [Linux](#linux). После запуска перейдите к разделу «[Первое видео](#как-обработать-первое-видео)».
 
-### Что нового в 0.6.2
+### Что нового в 0.7.0
+
+- При каждом запуске студия создаёт новый защищённый сеанс для доступа к проектам и видео.
+- При экспорте видео удаляются исходные теги, включая автора и координаты, а также главы.
+- Программа ограничивает доступ к своим локальным папкам и открывает медиафайлы через FFmpeg без сетевых протоколов.
+- Загрузка копий через API, размер расшифровок и очередь задач ограничены, чтобы снизить риск нехватки места и памяти.
+
+### Изменения в 0.6.2
 
 - При каждом запуске студия создаёт новый защищённый сеанс для доступа к проектам и видео.
 - При экспорте видео удаляются исходные теги, включая автора и координаты, а также главы.
@@ -51,19 +58,19 @@ BANCUT помогает убрать ненормативную лексику �
 - Повторите анализ с автоматическим выбором языка, чтобы проверить пропущенные смены языка в конце фрагментов речи. Старые контрольные точки могут оказаться несовместимыми. Возможны пропуски слов и ошибки тайминга. Перед экспортом проверьте и при необходимости исправьте расшифровку.
 - После экспорта просмотрите предупреждения. Проверка на щелчки теперь показывает время самого резкого скачка сигнала у границы приглушения. Прослушайте этот момент и сравните с оригиналом.
 
-## Скачать v0.6.2
+## Скачать v0.7.0
 
 | Система | Установщик | Архив |
 |---|---|---|
-| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/BANCUT-0.6.2-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/BANCUT-0.6.2-Windows-x64.zip) |
-| Linux x64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/bancut_0.6.2-1_amd64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/BANCUT-0.6.2-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/BANCUT-0.6.2-Linux.zip) |
-| Linux ARM64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/bancut_0.6.2-1_arm64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/BANCUT-0.6.2-Linux-arm64.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.6.2/BANCUT-0.6.2-Linux-arm64.zip) |
+| Windows x64 | [EXE](https://github.com/TheDragon69/BANCUT/releases/download/v0.7.0/BANCUT-0.7.0-Windows-x64-Setup.exe) | [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.7.0/BANCUT-0.7.0-Windows-x64.zip) |
+| Linux x64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.7.0/bancut_0.7.0-1_amd64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.7.0/BANCUT-0.7.0-Linux.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.7.0/BANCUT-0.7.0-Linux.zip) |
+| Linux ARM64 | [DEB](https://github.com/TheDragon69/BANCUT/releases/download/v0.7.0/bancut_0.7.0-1_arm64.deb) | [tar.gz](https://github.com/TheDragon69/BANCUT/releases/download/v0.7.0/BANCUT-0.7.0-Linux-arm64.tar.gz) · [ZIP](https://github.com/TheDragon69/BANCUT/releases/download/v0.7.0/BANCUT-0.7.0-Linux-arm64.zip) |
 
 **При первом запуске нужен интернет.** Программа установит Python и необходимые библиотеки. При первом распознавании речи загрузится модель. Установщик Windows не имеет цифровой подписи. Система может показать предупреждение или заблокировать установку.
 
 ### Windows
 
-- **Установщик.** Запустите `BANCUT-0.6.2-Windows-x64-Setup.exe`, затем откройте **BANCUT** через меню «Пуск».
+- **Установщик.** Запустите `BANCUT-0.7.0-Windows-x64-Setup.exe`, затем откройте **BANCUT** через меню «Пуск».
 - **ZIP.** Распакуйте всю папку в место с правом записи. Дважды щёлкните **BANCUT.exe** внутри неё. Оставьте остальные файлы рядом с программой.
 
 Для обоих вариантов требуется Microsoft Edge WebView2 Runtime. Программа использует Python 3.12 и загружает недостающие uv и FFmpeg в `.bancut/`. При ошибке запуска проверьте файл `.bancut/desktop.log` в папке программы.
@@ -81,7 +88,7 @@ sudo apt install bash curl unzip ca-certificates libgomp1 libx11-6 ffmpeg python
 **DEB** устанавливает ту же папку в `/opt/BANCUT`, подключает зависимости через APT и добавляет пункт в меню приложений. Выберите файл для архитектуры, которую покажет `dpkg --print-architecture`. В Ubuntu 24.04 выполните команду в каталоге загрузки и откройте BANCUT из меню или командой `bancut`.
 
 ```sh
-sudo apt install "./bancut_0.6.2-1_$(dpkg --print-architecture).deb"
+sudo apt install "./bancut_0.7.0-1_$(dpkg --print-architecture).deb"
 ```
 
 Запуск окна проверяется на x64. Для ARM64 используется кросс-компиляция с проверкой содержимого пакетов. Запуск на устройстве ARM64 пока не проверен.

@@ -1,8 +1,8 @@
 # BANCUT project handbook
 
-[English guide](README.md) · [Руководство на русском](README.ru.md) · [Release v0.6.2](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.2)
+[English guide](README.md) · [Руководство на русском](README.ru.md) · [Release v0.7.0](https://github.com/TheDragon69/BANCUT/releases/tag/v0.7.0)
 
-**Reviewed 2027-01-02** for BANCUT v0.6.2. This is the single record of product decisions, implementation status, engineering reference, measurements, roadmap and change history.
+**Reviewed 2027-01-02** for BANCUT v0.7.0. This is the single record of product decisions, implementation status, engineering reference, measurements, roadmap and change history.
 
 [Current scope](#current-scope) · [Publishing](#publishing-a-github-release) · [Pipeline](#pipeline) · [Render contract](#render-contract) · [Configuration](#configuration) · [API](#api-overview) · [Source map](#project-layout) · [Verification](#verification) · [Roadmap](#roadmap) · [History](#change-history)
 
@@ -557,6 +557,7 @@ For each program update, revise the affected sections above, both GitHub guides 
 
 | Date | Revision | Change and verification |
 |---|---|---|
+| 2027-01-02 | [v0.7.0 candidate](https://github.com/TheDragon69/BANCUT/releases/tag/v0.7.0) | See [changes](README.md) and [package checks](https://github.com/TheDragon69/BANCUT/actions/workflows/packages.yml). |
 | 2027-01-02 | [v0.6.2 candidate](https://github.com/TheDragon69/BANCUT/releases/tag/v0.6.2) | See [changes](README.md) and [package checks](https://github.com/TheDragon69/BANCUT/actions/workflows/packages.yml). |
 | 2027-01-02 | Unreleased · security and privacy | Added private desktop sessions, request and queue limits, restricted media input, export metadata removal, private default folders and verified setup downloads. Hardened the publisher, package contents and workflow permissions. No library migration. Direct API clients need a token. Existing exports and v0.6.1 packages remain unchanged. Rebuilt the UI and Windows launcher. Windows desktop authentication, the headless schema and all 184 tests passed. Three synthetic renders completed with the existing original-audio loudness warning. MP4, MOV and WebM export checks removed the test tags. Verified dependency resolution for Windows x64 and Linux x64 and ARM64, workflow syntax, guide links, the candidate Git tree and a staged Windows ZIP. Secret and package advisory scans returned no findings for the checked tree and local environments. Native Linux, certificate signing and hosted publication remain unverified. |
 | 2027-01-02 | Unreleased · maintainer tools | Added the [Windows publisher](#windows-publisher) and concise bilingual release notes. No studio or data changes. An isolated Windows checkout passed the build, launch, 169 tests, three smoke exports and a push to a local bare remote. Original audio retained its loudness warning. Checked workflow syntax, guide links, Windows ZIP contents and simulated GitHub responses. Live publication and hosted builds remain untested for this workflow. |
