@@ -14,13 +14,7 @@ You get one video and separate SRT and WebVTT subtitles. By default, FFmpeg copi
 - Video exports drop source tags, including author and location, along with chapters.
 - BANCUT restricts access to its local folders and opens media in FFmpeg with network protocols disabled.
 - Limits on API copies, transcript uploads and queued jobs reduce the risk of running out of disk space or memory.
-
-### Changes in 0.6.2
-
-- Each launch starts a private session for access to projects and videos.
-- Video exports drop source tags, including author and location, along with chapters.
-- BANCUT restricts access to its local folders and opens media in FFmpeg with network protocols disabled.
-- Limits on API copies, transcript uploads and queued jobs reduce the risk of running out of disk space or memory.
+- Fixed startup and video drag-and-drop in private desktop sessions on Linux.
 
 ### Changes in 0.6.1
 
@@ -48,7 +42,7 @@ The Timeline no longer shows **Create 540p preview**. You can still switch betwe
 - The progress bar names the current stage, including audio extraction and transcription. The estimated time remaining appears to the left of **Pause** when available. The percentage stays to the right of **Cancel**.
 - **Clean export** keeps the original video stream. Choose **Auto**, **MP4**, **MOV** or **WebM** under **Format**. The format must support the source codec. The temporary audio mix is removed after quality checks. Captions and reports remain available.
 
-Existing projects and saved exports stay as they are. Finish any paused file copies in v0.5.0 before switching, or import the original again in v0.6.1.
+Existing projects and saved exports stay as they are. Finish any paused file copies in v0.5.0 before switching, or import the original again in v0.7.0.
 
 ### Working with long recordings
 
@@ -118,7 +112,7 @@ Use **Pause** during analysis and wait for the paused status before closing. **R
 
 **Older projects.** Run analysis again before exporting an older automatic transcript. This realigns speech and mutes with the video clock and generates waveform detail. Uploaded corrections keep their own timestamps. Review old edits. Bleeps and speech replacements become mutes, manual inserts are inactive, and completed exports remain unchanged. Back up the library before switching if you need the old settings.
 
-Transcription runs in ten-minute sections. Linking an original has no upload size limit. API copies in source builds after v0.6.1 default to 64 GiB per video. Set `BANCUT_MAX_UPLOAD_MB` in MiB before launch to change this limit, or `0` to disable it. Transcripts are limited to 20 MiB each. The default queue limit is 32 running and pending jobs (`BANCUT_MAX_JOBS`).
+Transcription runs in ten-minute sections. Linking an original has no upload size limit. API copies in v0.7.0 default to 64 GiB per video. Set `BANCUT_MAX_UPLOAD_MB` in MiB before launch to change this limit, or `0` to disable it. Transcripts are limited to 20 MiB each. The default queue limit is 32 running and pending jobs (`BANCUT_MAX_JOBS`).
 
 For six hours with gradual mute, allow about 5 GB for analysis and the temporary mix, plus space for the exported video. With the v0.5.0 defaults, allow for a project copy and about 9 GB of analysis and audio files. Use drives that support files over 4 GiB. Check the marked words before sharing.
 
@@ -135,7 +129,7 @@ In the **Attention** dialog, choose **OK** to proceed. **Cancel** has focus by d
 - Speech recognition runs locally. BANCUT no longer synthesizes speech or sends replacement text to online voices.
 - Use media you have permission to edit. Keep the studio on localhost. Use a private folder for the app, library and backups. These files are unencrypted. Never share a used portable folder. Check logs, captions and reports for personal information before sending them.
 
-**Security changes in source builds after v0.6.1.** The published v0.6.1 downloads lack session protection and can keep source tags in exported video. Close older versions when idle and inspect exports before sharing. The changes below require the updated source. No library migration is needed.
+**Security changes in v0.7.0.** The published v0.6.1 downloads lack session protection and can keep source tags in exported video. Close older versions when idle and inspect exports before sharing. No library migration is needed.
 
 - The desktop window starts a private session automatically. The local service rejects requests from other web origins. Keep other users and untrusted software out of your operating system account.
 - The launchers restrict default storage permissions and disable Hugging Face Hub telemetry. Check the permissions of existing folders and any storage location you choose yourself. Setup verifies Python package hashes and pins the default speech model revision. Downloads still need internet access.
@@ -163,7 +157,7 @@ bash scripts/start-linux.sh
 
 Close the window to stop the local service. Wait for imports and exports to finish first. Stop any previous server before opening the same library. Desktop language preferences are separate from the browser. Playback depends on the system codecs.
 
-**Local API for source builds after v0.6.1.** Use Python 3.12, Tkinter and FFmpeg 6+ with ffprobe on PATH. In a virtual environment run `python -m pip install --require-hashes -r requirements.txt`. Generate a fresh token in the same terminal before starting the API.
+**Local API in v0.7.0.** Use Python 3.12, Tkinter and FFmpeg 6+ with ffprobe on PATH. In a virtual environment run `python -m pip install --require-hashes -r requirements.txt`. Generate a fresh token in the same terminal before starting the API.
 
 - PowerShell — `$env:BANCUT_API_TOKEN = python -c "import secrets; print(secrets.token_hex(32))"`
 - Bash — `export BANCUT_API_TOKEN="$(python -c 'import secrets; print(secrets.token_hex(32))')"`

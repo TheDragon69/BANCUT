@@ -63,6 +63,27 @@ def test_new_files(monkeypatch):
             new_sources()
 
 
+def test_retry_hosted_build_only_for_changed_untagged_candidate(monkeypatch):
+    from scripts import publish
+
+    release = parse_info(example())
+    answers = {
+        "branch": "main", "remote": URL, "diff": "", "tag": "", "rev-parse": "same-head",
+        "log": release.subject, "status": " M scripts/window.py", "show": '__version__ = "9.8.7"',
+    }
+    monkeypatch.setattr(publish, "check_worktree", lambda: None)
+    monkeypatch.setattr(publish, "new_sources", lambda: [])
+    monkeypatch.setattr(publish, "git", lambda command, *args: answers[command])
+    assert publish.preflight(release, offline=True) is False  # Build a new commit.
+    for key, value, message in (("tag", release.tag, "never replaced"), ("status", "", "No changes"),
+                                ("log", "Other commit", "newer"), ("show", '__version__ = "9.8.8"', "newer")):
+        previous = answers[key]
+        answers[key] = value
+        with pytest.raises(ValueError, match=message):
+            publish.preflight(release, offline=True)
+        answers[key] = previous
+
+
 def test_github_publish_and_verification(monkeypatch, tmp_path):
     release = parse_info(example())
     for name, body in prepare(release, ROOT).items():

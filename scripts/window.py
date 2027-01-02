@@ -2,11 +2,13 @@
 import os
 import re
 import sys
-import threading
+import time
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import webview
+from webview.dom.element import Element
 
 
 def _stream_webview_uploads(window):
@@ -48,10 +50,40 @@ def _enable_drops(window, url, drop_dir):
                 pass  # The studio offers the picker when the drop is unavailable.
         window.run_js(f"window.dispatchEvent(new CustomEvent('bancut-drop-{request_id}', {{detail:'{token}'}}))")
 
-    # React replaces the library when opening a project. Listen on the
-    # document so a subsequent import works after returning to the library.
-    window.dom.document.on("drop", dropped)
+    # pywebview 6.2.1 wraps evaluate_js in eval(), which WebKit blocks under
+    # our CSP. Its document lookup and listener registration are synchronous.
+    # Run those scripts directly, keeping the native drop registry on this window.
+    def run_dom_script(script):
+        result = window.run_js(script)
+        if result is None:
+            raise RuntimeError("Could not register the desktop drop handler.")
+        return result
+
+    document = Element(SimpleNamespace(dom=window.dom, evaluate_js=run_dom_script), "document")
+    document.on("drop", dropped)
     window.run_js("document.documentElement.dataset.desktopDrop = 'true'")
+
+
+def _check_studio(window, timeout=10):
+    # GTK cannot marshal a JS Promise as a native return value. Start one
+    # request and read only primitive values while React finishes mounting.
+    window.run_js(
+        "void fetch('/api/projects').then(r => {"
+        "document.body.dataset.apiCheck = r.ok ? 'ok' : 'failed'"
+        "}).catch(() => {document.body.dataset.apiCheck = 'failed'})"
+    )
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        status = window.run_js("document.body.dataset.apiCheck")
+        if status == "failed":
+            raise RuntimeError("The desktop session could not access projects.")
+        if status == "ok" and window.run_js(
+            "document.documentElement.dataset.desktopDrop === 'true' && "
+            "document.querySelector('#root button#import-video') !== null"
+        ) is True:
+            return True
+        time.sleep(0.1)
+    return False
 
 
 def show(url, profile, drop_dir, token):
@@ -92,7 +124,7 @@ def show(url, profile, drop_dir, token):
             # A blank, same-origin page exchanges the native secret for an HttpOnly
             # session cookie before the UI, video player or downloads issue requests.
             window.run_js(
-                "fetch('/api/session',{method:'POST',headers:{Authorization:'Bearer " + token + "'}})"
+                "void fetch('/api/session',{method:'POST',headers:{Authorization:'Bearer " + token + "'}})"
                 ".then(r=>{if(!r.ok)throw Error();location.replace('/?launch=" + nonce + "')})"
                 ".catch(()=>{document.body.textContent='BANCUT session failed. Restart BANCUT.'})"
             )
@@ -101,11 +133,7 @@ def show(url, profile, drop_dir, token):
             if window.get_current_url() == url:
                 _enable_drops(window, url, drop_dir)
                 if smoke:
-                    authorized = threading.Event()
-                    window.evaluate_js("fetch('/api/projects').then(r=>r.ok)",
-                                       lambda ok: authorized.set() if ok is True else None)
-                    loaded = authorized.wait(5) and bool(window.evaluate_js(
-                        "document.querySelector('#root button#import-video') !== null"))
+                    loaded = _check_studio(window)
         finally:
             if smoke:
                 window.destroy()

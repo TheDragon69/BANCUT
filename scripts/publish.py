@@ -63,14 +63,20 @@ def preflight(release: Release, offline: bool) -> bool:
         raise ValueError(f"{release.tag} already exists. Published tags are never replaced.")
     head = git("rev-parse", "HEAD")
     upstream = git("rev-parse", "origin/main")
-    retry = git("log", "-1", "--format=%B") == release.subject and not git("status", "--porcelain")
+    candidate = git("log", "-1", "--format=%B") == release.subject
+    edits = bool(git("status", "--porcelain"))
     if head != upstream:
-        if retry and git("log", "-1", "--format=%P") == upstream:
+        if candidate and not edits and git("log", "-1", "--format=%P") == upstream:
             verify_commit(head)
             return True
         raise ValueError("Local HEAD and origin/main differ. Sync or review unpushed commits first.")
     old = app_version(git("show", f"HEAD:{APP}"))
-    if tuple(map(int, release.version.split("."))) <= tuple(map(int, old.split("."))):
+    # A failed hosted build leaves the candidate on main without a tag.
+    # Publish a correction on top of it, preserving the owner's version.
+    if release.version == old and candidate:
+        if not edits:
+            raise ValueError(f"No changes since the last push. Check the build or retry it at {URL}/actions.")
+    elif tuple(map(int, release.version.split("."))) <= tuple(map(int, old.split("."))):
         raise ValueError(f"Choose a version newer than {old}. For an existing push check {URL}/actions.")
     new_sources()
     return False
